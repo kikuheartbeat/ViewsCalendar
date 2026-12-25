@@ -1,0 +1,13 @@
+param([string]$OutputFile='ViewsCalendar.exe')
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+$fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$refs = 'WindowsBase','PresentationCore','PresentationFramework','System.Xaml' | ForEach-Object {
+    $path = Join-Path $fx "WPF\$_.dll"
+    if (!(Test-Path $path)) { $path = Join-Path $fx "$_.dll" }
+    "/reference:$path"
+}
+$files = Get-ChildItem -LiteralPath src -Filter '*.cs' | ForEach-Object FullName
+if (Test-Path -LiteralPath 'src/pass.ico') { $refs += '/win32icon:src/pass.ico' }
+& "$fx\csc.exe" /nologo /target:winexe /optimize+ /platform:x64 "/out:$OutputFile" /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll @refs @files
+if ($LASTEXITCODE) { throw 'Build failed' }

@@ -1,0 +1,15 @@
+# Local Windows builds and release archives
+/ViewsCalendar.exe
+/*.zip
+*.pdb
+*.bak
+/preview/result.txt
+
+# Local settings and editor files
+/.vs/
+*.user
+Thumbs.db
+Desktop.ini
+.env
+.env.*
+!.env.example
