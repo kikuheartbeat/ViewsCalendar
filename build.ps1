@@ -2,7 +2,7 @@ param([string]$OutputFile='ViewsCalendar.exe')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
-$refs = 'WindowsBase','PresentationCore','PresentationFramework','System.Xaml' | ForEach-Object {
+$refs = 'WindowsBase','PresentationCore','PresentationFramework','System.Xaml','System.Device' | ForEach-Object {
     $path = Join-Path $fx "WPF\$_.dll"
     if (!(Test-Path $path)) { $path = Join-Path $fx "$_.dll" }
     "/reference:$path"

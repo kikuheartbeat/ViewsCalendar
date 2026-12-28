@@ -9,10 +9,11 @@ using System.IO;
 namespace Views {
 class Print {
     public Book B;
+    public readonly DistanceSource Distance;
     public Gallery Gallery=new Gallery();
     Land earth=new Land();
     public const int W=870,H=288,Cut=580,MH=658;
-    public const string Ink="#203548",Gray="#516575",Red="#B64932",Line="#C5C6BC",Paper="#FCF8F0",Mono="Consolas",Sans="Microsoft YaHei UI",Serif="Times New Roman";
+    public const string Ink="#203548",Gray="#516575",Line="#C5C6BC",Paper="#FCF8F0",Mono="Consolas",Sans="Microsoft YaHei UI",Serif="Times New Roman";
     static Dictionary<string,Brush> inks=new Dictionary<string,Brush>();
     public static Brush ColorOf(string color){
         if(!inks.ContainsKey(color)){var brush=(SolidColorBrush)new BrushConverter().ConvertFromString(color);brush.Freeze();inks.Add(color,brush);}
@@ -25,7 +26,7 @@ class Print {
     public DateTime Now=DateTime.Now;
     readonly Lettering lettering=new Lettering();
     internal Rect LetteringBounds {get{return lettering.Bounds;}}
-    public Print(Book book){B=book;}
+    public Print(Book book){B=book;Distance=new DistanceSource(book);}
     public double T(string s,double x,double y,double size,string color=Ink,string font=Sans,bool bold=false,double align=0,double max=1000){
         var face=new Typeface(new FontFamily(font),FontStyles.Normal,bold?FontWeights.Bold:FontWeights.Normal,FontStretches.Normal);
         var t=new FormattedText(s,CultureInfo.GetCultureInfo("zh-CN"),FlowDirection.LeftToRight,face,size,ColorOf(color),1.0);
@@ -37,10 +38,10 @@ class Print {
     public void Box(double x,double y,double w,double h,string c,double r=0,string border=null){
         D.DrawRoundedRectangle(c==null?null:ColorOf(c),border==null?null:Stroke(border,1),new Rect(x,y,w,h),r,r);
     }
-    void Plane(double x,double y){
+    void Plane(double x,double y,string accent){
         D.PushTransform(new TranslateTransform(x,y));
         D.PushTransform(new RotateTransform(-24));
-        D.DrawGeometry(ColorOf(Red),null,Geometry.Parse("M -12,-1 L -9,-1.5 -6,-1.4 -10,-5 -8,-5 -4,-2 1,-2 -3,-11 0,-11 6,-2 11,-2 Q 17,0 11,2 L 6,2 0,11 -3,11 1,2 -4,2 -8,5 -10,5 -6,1.4 -12,1 Z"));
+        D.DrawGeometry(ColorOf(accent),null,Geometry.Parse("M -12,-1 L -9,-1.5 -6,-1.4 -10,-5 -8,-5 -4,-2 1,-2 -3,-11 0,-11 6,-2 11,-2 Q 17,0 11,2 L 6,2 0,11 -3,11 1,2 -4,2 -8,5 -10,5 -6,1.4 -12,1 Z"));
         D.Pop();D.Pop();
     }
     void Calendar(double x,double y,string c){
@@ -103,14 +104,30 @@ class Print {
         for(double y=pt.Y-dy*6;y<226;y+=dy)L(180,y,580,y,"#C6D1CE",.75);
         L(180,pt.Y,580,pt.Y,"#97AFAA",1);L(pt.X,0,pt.X,226,"#97AFAA",1);
         D.Pop();D.Pop();
-        Dot(pt.X,pt.Y,11,null,"#AECC8068",1);Dot(pt.X,pt.Y,5.5,Red,Paper,2);
+        D.PushOpacity(.52);Dot(pt.X,pt.Y,11,null,p.Accent,1);D.Pop();
+        Dot(pt.X,pt.Y,5.5,p.Accent,Paper,2);
     }
     public void Image(Place p,double x,double y,double size){
         D.DrawImage(Gallery.Art(p),new Rect(x,y,size,size));
     }
-    void Code(Place p){
+    void Code(Place p,int start){
         Random code=new Random(p.Date.DayOfYear+int.Parse(p.Number));
-        for(int x=414;x<550;){int width=code.Next(1,4);Box(x,242,width,25,Ink);x+=width+code.Next(1,4);}
+        for(int x=start;x<550;){int width=code.Next(1,4);Box(x,242,width,25,Ink);x+=width+code.Next(1,4);}
+    }
+    void Route(Place p){
+        bool enabled=B.Origin!="";
+        double x=enabled?169:220;
+        Target(x,255,Gray);
+        T(p.Coords,x+19,255,15,Gray,Mono,true,0,162);
+        if(enabled){
+            D.PushTransform(new TranslateTransform(367,255));
+            D.PushTransform(new ScaleTransform(.76,.76));
+            Plane(0,0,p.Accent);
+            D.Pop();D.Pop();
+            T(Distance.Label(p),385,255,15,Hover=="distance"?p.Accent:Gray,
+                Distance.Ready?Mono:Sans,true,0,80);
+        }
+        Code(p,enabled?481:414);
     }
     public void Ticket(Place p,bool preview,bool ready){
         DateTime day=p.Date;
@@ -118,38 +135,46 @@ class Print {
         BackMap(p);
         L(182,27,182,206,"#C2C5BF",1);
         L(26,226,552,226,"#AEBAB8");
-        Plane(39,32);
+        Plane(39,32,p.Accent);
         T("D A I L Y   P A S S",61,32,12,Ink,"Bahnschrift",true);
-        T(day.ToString("yyyy  /  MM"),91,72,17,Red,Mono,true,.5);
+        T(day.ToString("yyyy  /  MM"),91,72,17,p.Accent,Mono,true,.5);
         T(day.ToString("dd"),90,131,113,Ink,Serif,false,.5);
         T("星期"+"日一二三四五六"[(int)day.DayOfWeek]+"   "+day.ToString("ddd",CultureInfo.InvariantCulture).ToUpperInvariant(),91,199,16,Ink,Sans,true,.5);
         Dot(46,255,8,null,Gray,1.4);L(46,250,46,255,Gray,1.4);L(46,255,50,257,Gray,1.4);
         T(Now.ToString("HH:mm"),65,255,26,Ink,Mono,true);
         T("N° "+p.Number,211,33,15,Gray,Mono);
-        Calendar(CalendarX-8.5,IconY-8,Hover=="month"?Red:Ink);
-        if(preview)TodayIcon(TodayX,IconY,Hover=="today"?Ink:Red);
-        if(ready)T("点击撕开旧票 →",426,32,13,Red,Sans,true);
+        Calendar(CalendarX-8.5,IconY-8,Hover=="month"?p.Accent:Ink);
+        if(preview)TodayIcon(TodayX,IconY,Hover=="today"?Ink:p.Accent);
+        if(ready)T("点击撕开旧票 →",426,32,13,p.Accent,Sans,true);
         lettering.Draw(D,p);
         T(p.Country+"   /   "+p.Location,211,196,16,Ink,Sans,false,0,339);
-        Target(220,255,Gray);T(p.Coords,239,255,15,Gray,Mono,true,0,162);Code(p);
+        Route(p);
         Image(p,596,15,258);
-        for(int y=17;y<276;y+=10)L(Cut,y,Cut,y+4,ready?Red:"#9EAAA7",1.45);
+        for(int y=17;y<276;y+=10)L(Cut,y,Cut,y+4,ready?p.Accent:"#9EAAA7",1.45);
         Grain(H);D.Pop();D.DrawGeometry(null,Stroke("#4080735B",1),Outline());
     }
-    public void Album(DateTime month,bool export){
+    public static bool OverProgress(DateTime month,double x,double y){
+        return Math.Abs(y-620)<=18&&Math.Abs(x-W/2)<=(MonthArt.IsTest(month)?104:72);
+    }
+    internal string Progress(DateTime month,int count,int total,bool export){
+        if(!export&&Hover=="progress")
+            return count==total?"点击日期查看票面，或导出月历 PNG":"点击 ＋ 补贴已到站的风景，点击日期查看票面";
+        return (MonthArt.IsTest(month)?"测试周   /   ":"")+"已收集  "+count+"  /  "+total;
+    }
+    public void Album(DateTime month,bool export,string accent){
         D.PushClip(new RectangleGeometry(new Rect(0,0,W,MH),export?0:13,export?0:13));
         Box(0,0,W,MH,Paper);
         var days=B.InMonth(month);
         int count=days.Count(B.Saved.Contains);
         bool full=count==days.Count;
-        Plane(42,39);T("风 景 月 历",69,39,18,Ink,Sans,true);
+        Plane(42,39,accent);T("风 景 月 历",69,39,18,Ink,Sans,true);
         T(month.ToString("yyyy  /  MM"),435,41,31,Ink,Serif,true,.5);
         if(!export){
-            if(month>Book.Month(B.First))T("‹",317,37,34,Hover=="prev"?Red:Gray,Serif,false,.5);
-            if(month<Book.Month(B.Last))T("›",553,37,34,Hover=="next"?Red:Gray,Serif,false,.5);
-            T("返回日历  ×",837,39,15,Hover=="return"?Red:Ink,Sans,true,1);
+            if(month>Book.Month(B.First))T("‹",317,37,34,Hover=="prev"?accent:Gray,Serif,false,.5);
+            if(month<Book.Month(B.Last))T("›",553,37,34,Hover=="next"?accent:Gray,Serif,false,.5);
+            T("返回日历  ×",837,39,15,Hover=="return"?accent:Ink,Sans,true,1);
         }else T(month.ToString("MMMM",CultureInfo.InvariantCulture).ToUpperInvariant(),836,39,17,Gray,Mono,true,1);
-        for(int i=0;i<7;i++)T("周"+"一二三四五六日"[i],93+114*i,91,14,i>=5?Red:Gray,Sans,true,.5);
+        for(int i=0;i<7;i++)T("周"+"一二三四五六日"[i],93+114*i,91,14,i>=5?accent:Gray,Sans,true,.5);
         L(36,68,834,68);L(36,112,834,112);
         int offset=((int)month.DayOfWeek+6)%7,total=DateTime.DaysInMonth(month.Year,month.Month);
         int rows=(offset+total+6)/7;
@@ -162,19 +187,21 @@ class Print {
             bool has=B.Days.ContainsKey(date),stamped=B.Saved.Contains(date);
             bool open=has&&date<=B.Shown&&date<=B.Today;
             if(!export&&Hover=="day"+i&&has)Box(x+1,y+1,112,height-2,"#ECEDE6",4);
-            if(date==B.Today&&!export)Dot(x+15,y+15,11,Red);
-            T((i+1).ToString(),x+15,y+15,14,date==B.Today&&!export?Paper:!has?"#C5C5BC":k%7>=5?Red:Ink,Mono,true,.5);
+            string dayAccent=has?B.Days[date].Accent:accent;
+            if(date==B.Today&&!export)Dot(x+15,y+15,11,dayAccent);
+            T((i+1).ToString(),x+15,y+15,14,date==B.Today&&!export?Paper:!has?"#C5C5BC":k%7>=5?dayAccent:Ink,Mono,true,.5);
             if(stamped){
                 double size=Math.Min(78,height-22);
                 Image(B.Days[date],x+59-size/2,y+3,size);
                 T(B.Days[date].Name,x+57,y+height-11,11,Ink,Sans,false,.5,105);
-            }else if(open&&!export)T("＋",x+57,y+height/2,24,Red,Sans,false,.5);
+            }else if(open&&!export)T("＋",x+57,y+height/2,24,dayAccent,Sans,false,.5);
         }
-        T((month==Book.Month(B.First)&&days.Count<total?"测试周   /   ":"")+"已收集  "+count+"  /  "+days.Count,36,619,16,Ink,Sans,true);
-        if(export)T("D A I L Y    P A S S",834,619,14,Red,Mono,true,1);
+        MonthArt.Draw(D,month);
+        bool hint=!export&&Hover=="progress";
+        T(Progress(month,count,days.Count,export),W/2,620,hint?14:16,hint?Gray:Ink,Sans,!hint,.5,292);
+        if(export)T("D A I L Y    P A S S",834,619,14,accent,Mono,true,1);
         else{
-            T(full?"本月风景已集齐":"点击 ＋ 补贴已到站的风景，点击日期查看票面",435,619,14,Gray,Sans,false,.5);
-            Box(702,601,132,38,full?(Hover=="export"?Ink:Red):"#E4E5DE",5);
+            Box(702,601,132,38,full?(Hover=="export"?Ink:accent):"#E4E5DE",5);
             T("导出月历 PNG",768,620,14,full?Paper:"#748081",Sans,true,.5);
         }
         Grain(MH);D.Pop();
@@ -194,7 +221,7 @@ class Print {
         var icon=Render(64,64,4,dc=>{
             D=dc;Box(2,2,60,60,Ink,14);Box(7,13,50,39,Paper,6);
             for(int y=16;y<52;y+=6)L(44,y,44,y+2,Ink,1.8);
-            D.PushTransform(new TranslateTransform(25,32));D.PushTransform(new ScaleTransform(1.17,1.17));Plane(0,0);D.Pop();D.Pop();
+            D.PushTransform(new TranslateTransform(25,32));D.PushTransform(new ScaleTransform(1.17,1.17));Plane(0,0,Place.ClassicAccent);D.Pop();D.Pop();
         });
         var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(icon));
         using(var stream=new MemoryStream()){
@@ -205,9 +232,9 @@ class Print {
             }
         }
     }
-    public void Export(string path,DateTime month){
+    public void Export(string path,DateTime month,string accent){
         if(!B.Complete(month))throw new InvalidOperationException("尚未集满本月");
-        Save(path,Render(W,MH,3,dc=>{D=dc;Album(month,true);}));
+        Save(path,Render(W,MH,3,dc=>{D=dc;Album(month,true,accent);}));
     }
 }
 }

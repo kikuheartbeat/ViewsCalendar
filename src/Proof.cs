@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.IO;
+using System.Device.Location;
 using System.Windows;
 using System.Windows.Media;
 using System.Globalization;
@@ -67,8 +69,109 @@ class Proof {
             throw new Exception("Missing glyph: "+place.Name+" "+place.LocalName+" "+run.GlyphRun.GlyphTypeface.FontUri);
     }
     static void Check(bool yes,string desc){if(!yes)throw new Exception(desc);}
+    static void CheckMap(){
+        var land=new Land();
+        var center=new Point(513,96);
+        Func<double,double,bool> onLand=(lat,lon)=>
+            land.Map(new Place{Lat=lat,Lon=lon},center,9).FillContains(center);
+        // A coast drawn the long way across the date line flips these entire latitude bands.
+        Check(onLand(67,25),"Finnish Lapland rendered as sea");
+        Check(!onLand(67,-5)&&!onLand(71.2,0),"false land bands in the Norwegian Sea");
+        Check(!onLand(-16.51,-130),"false land band across the South Pacific");
+        Check(onLand(67,179)&&onLand(67,-179),"Chukotka crosses the date line");
+        Check(onLand(71.2,179.8)&&onLand(71.2,-179.8),"Wrangel Island crosses the date line");
+        Check(onLand(-87,0),"Antarctic interior rendered as sea");
+    }
+    static void CheckDistance(Book b,Print p,string state){
+        var first=b.Days[b.First];
+        var route=p.Distance;
+        Check(!route.Ready&&b.Origin=="","location opt-in");
+        var cities=City.Read().ToList();
+        var sh=City.Search(cities,"上海市").First();
+        Check(sh.Name=="上海"&&City.Search(cities,"SHANGHAI").First().Id==sh.Id,"city search");
+        Check(City.Search(cities,"Shenzhen").First().Name=="深圳"&&City.Search(cities,"xian").First().Name=="西安","prefer exact pinyin");
+        Check(City.Search(cities,"Paris").First().Region=="法国","disambiguate namesakes");
+        Check(!City.Search(cities,"无匹配地点XYZ").Any(),"unknown city");
+        route.Select(sh);
+        Check(route.Ready&&route.Label(new Place{Lat=sh.Point.Latitude,Lon=sh.Point.Longitude})=="<1 km","same origin");
+        string km=route.Label(first);
+        Check(km.StartsWith("1,91")&&km!=route.Label(b.Days[b.First.AddDays(1)]),"distance changes with ticket");
+        Print.Save("preview/distance.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(first,false,false);}));
+        var stored=new Book(b.First,state);
+        stored.Origin=b.Origin;stored.Save();
+        stored=new Book(b.First,state);
+        var restored=new DistanceSource(stored);
+        Check(restored.Ready&&restored.Label(first)==km,"restore city");
+        // Exercise the same decision logic as the Windows sensor without reading a real location.
+        stored.Origin="auto";
+        var sample=new GeoPosition<GeoCoordinate>(DateTimeOffset.UtcNow.AddHours(-1),new GeoCoordinate(0,179.9));
+        Check(!restored.Accept(GeoPositionStatus.Ready,GeoPositionPermission.Granted,sample,TimeSpan.Zero),"ignore stale fix");
+        Check(restored.Accept(GeoPositionStatus.NoData,GeoPositionPermission.Granted,sample,TimeSpan.FromSeconds(16))&&!restored.Ready,"timeout");
+        sample.Timestamp=DateTimeOffset.UtcNow;
+        Check(restored.Accept(GeoPositionStatus.Ready,GeoPositionPermission.Granted,sample,TimeSpan.Zero),"fresh fix");
+        Check(restored.Label(new Place{Lat=0,Lon=-179.9})=="22 km","date line");
+        stored.Save();
+        var fresh=new Book(b.First,state);
+        Check(fresh.Origin=="auto"&&!new DistanceSource(fresh).Ready&&!File.ReadAllText(state).Contains("179.9"),"automatic fix stays in memory");
+        restored.Accept(GeoPositionStatus.Ready,GeoPositionPermission.Denied,sample,TimeSpan.Zero);
+        Check(!restored.Ready&&restored.Label(first)=="设置位置","unavailable location");
+        restored.Select(sh);
+        Check(!restored.Accept(GeoPositionStatus.Ready,GeoPositionPermission.Granted,sample,TimeSpan.Zero)
+            &&restored.Label(first)==km,"manual choice wins");
+        restored.Select(null);stored.Save();
+        Check(new Book(b.First,state).Origin==""&&!restored.Ready,"clear origin");
+        File.Delete(state);
+    }
+    static void CheckThemes(Print p,List<Place> all){
+        Check(all.All(v=>v.Accent!=Place.ClassicAccent),"missing or unknown scenery type");
+        Check(all.Select(v=>v.Accent).Distinct().Count()==7,"seven scenery colors");
+        var inland=new[]{"湖泊","河流","瀑布","湿地","运河","温泉"};
+        Check(all.All(v=>(v.Kind=="海洋")==(v.Accent=="#398D92")),"coastal teal");
+        Check(all.All(v=>inland.Contains(v.Kind)==(v.Accent=="#426B9E")),"inland blue");
+        var samples=new[]{"山","湖泊","海洋","草原","极光","城镇","建筑"}
+            .Select(kind=>all.First(v=>v.Kind==kind)).ToList();
+        const int gap=12;
+        Print.Save("preview/themes.png",Print.Render(Print.W,(Print.H+gap)*samples.Count-gap,1,dc=>{
+            p.D=dc;
+            for(int i=0;i<samples.Count;i++){
+                dc.PushTransform(new TranslateTransform(0,i*(Print.H+gap)));
+                p.Ticket(samples[i],true,false);
+                dc.Pop();
+            }
+        }));
+    }
+    static void CheckFooter(Print p,DateTime jan){
+        DateTime test=jan.AddMonths(-1);
+        Check(MonthArt.IsTest(test)&&!MonthArt.IsTest(jan.AddMonths(11)),"separate test and Christmas");
+        Check(p.Progress(test,3,7,false)=="测试周   /   已收集  3  /  7","test progress");
+        p.Hover="progress";
+        Check(p.Progress(jan,1,31,false).Contains("＋")&&p.Progress(test,7,7,false).Contains("导出"),"progress hover");
+        Check(p.Progress(test,7,7,true)=="测试周   /   已收集  7  /  7","clean export");
+        p.Hover="";
+        Check(p.Progress(jan,1,31,false)=="已收集  1  /  31","restore progress");
+        Print.Save("preview/month-decorations.png",Print.Render(624,412,2,dc=>{
+            p.D=dc;p.Box(0,0,624,412,Print.Paper);
+            for(int i=0;i<12;i++){
+                int x=78+i%4*156,y=46+i/4*98;
+                dc.PushTransform(new TranslateTransform(x-92,y-620));
+                MonthArt.Draw(dc,jan.AddMonths(i));dc.Pop();
+                p.T((i+1)+" 月",x,y+43,12,Print.Gray,Print.Sans,true,.5);
+            }
+            p.Box(24,311,576,1,Print.Line);
+            p.T("2026 年 12 月  ·  测试周",141,359,14,Print.Ink,Print.Sans,true,.5);
+            dc.PushTransform(new TranslateTransform(253,359));
+            dc.PushTransform(new ScaleTransform(1.35,1.35));
+            dc.PushTransform(new TranslateTransform(-36,-620));
+            MonthArt.Draw(dc,test);dc.Pop();dc.Pop();dc.Pop();
+            p.Grain(412);
+        }));
+        Print.Save("preview/test-month.png",Print.Render(Print.W,Print.MH,1.5,dc=>{
+            p.D=dc;p.Album(test,false,p.B.Days[p.B.First].Accent);
+        }));
+    }
     public static void Run(){
         Directory.CreateDirectory("preview");
+        CheckMap();
         string state="preview/check-"+Guid.NewGuid()+".ini";state=Path.GetFullPath(state);
         var day=new DateTime(2026,12,25);
         Widget.TestActions(day);
@@ -87,19 +190,25 @@ class Proof {
         Print p=new Print(b);
         if(Directory.Exists("src")&&!File.Exists("src/pass.ico"))p.WriteIcon();
         Print.Save("preview/today.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(b.Days[day],false,false);}));
+        CheckDistance(b,p,state);
         b.Tick(b.Last);b.Advance();
         var all=b.Days.Values.ToList();
+        CheckThemes(p,all);
         Check(all.All(p0=>!string.IsNullOrWhiteSpace(p0.LocalName)&&!string.IsNullOrWhiteSpace(p0.EnglishName)),"local names");
         Check(all[0].LocalName=="銀山温泉"&&all[0].EnglishName=="Ginzan Onsen"&&all[155].LocalName=="Colosseo","name mapping");
         for(int i=0;i<all.Count;i++){
             var v=all[i];Check(v.Date==day.AddDays(i)&&Math.Abs(v.Lat)<=90&&Math.Abs(v.Lon)<=180,"sequence");
             Check(p.Gallery.Art(v).PixelWidth>=160,"art "+i);b.Collect(v.Date);
+            Check(p.Distance.Label(v).EndsWith(" km"),"distance "+v.Name);
             var visual=new DrawingVisual();
             using(var dc=visual.RenderOpen()){p.D=dc;p.Ticket(v,false,false);}
             VerifyText(visual.Drawing,v);
             Check(new Rect(200,47,359,129).Contains(p.LetteringBounds),"title bounds "+v.Name+" "+p.LetteringBounds);
         }
-        var jan=new DateTime(2027,1,1);p.Export("preview/2027-01.png",jan);
+        p.Distance.Select(null);
+        var jan=new DateTime(2027,1,1);
+        CheckFooter(p,jan);
+        p.Export("preview/2027-01.png",jan,b.Days[jan].Accent);
         var samples=new[]{0,1,2,7,9,12,17,18,25,38,50,54,74,93,105,111,124,153,156,212,244,274,282,296,305,330,336,344,348,358,361,363};
         Print.Save("preview/type.png",Print.Render(1500,8*180,1,dc=>{
             p.D=dc;
@@ -112,7 +221,7 @@ class Proof {
         Print.Save("preview/languages.png",Print.Render(Print.W,Print.H*4,1,dc=>{
             p.D=dc;foreach(int i in new[]{2,12,93,155}){p.Ticket(all[i],false,false);dc.PushTransform(new TranslateTransform(0,Print.H));}for(int i=0;i<4;i++)dc.Pop();
         }));
-        Print.Save("preview/month.png",Print.Render(Print.W,Print.MH,1,dc=>{p.D=dc;p.Album(jan,false);}));
+        Print.Save("preview/month.png",Print.Render(Print.W,Print.MH,1,dc=>{p.D=dc;p.Album(jan,false,b.Days[jan].Accent);}));
         Print.Save("preview/places.png",Print.Render(Print.W,Print.H*4,1,dc=>{
             p.D=dc;foreach(int i in new[]{1,6,7,371}){p.Ticket(all[i],false,false);dc.PushTransform(new TranslateTransform(0,Print.H));}for(int i=0;i<4;i++)dc.Pop();
         }));
@@ -125,7 +234,7 @@ class Proof {
             }));
         }
         b.Tick(b.Last.AddDays(1));Check(!b.Pending,"end of schedule");
-        File.WriteAllText("preview/result.txt","OK - 372 days, images, multilingual titles and glyph checks, collection, restart, cross-year, month export, continuous page turns, return to today, midnight tear, month clicks, end of schedule "+DateTime.Now);
+        File.WriteAllText("preview/result.txt","OK - 372 days, Arctic and Pacific land/sea fills, date line, polar cap, 12 monthly decorations, seven continents, progress hover, seven scenery colors, distances, city search, location settings, images, multilingual titles and glyph checks, collection, restart, cross-year, month export, continuous page turns, return to today, midnight tear, month clicks, end of schedule "+DateTime.Now);
     }
     [STAThread] static void Main(string[] args){
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;

@@ -33,6 +33,7 @@ class Widget : FrameworkElement {
     CardTurn cardTurn;
     Geometry[] halves;
     Tray.NotifyIcon tray;
+    LocationDialog locationDialog;
     const int pad=16;
     public Widget(Book book,Window window){
         win=window;b=book;print=new Print(b);month=Book.Month(b.Shown);halves=CutEdges();
@@ -56,11 +57,20 @@ class Widget : FrameworkElement {
                 if(!e.IsRepeat)NextPage(e.Key==Key.Left?-1:1);
             }
         };
-        win.Closed+=(s,e)=>{timer.Stop();CompositionTarget.Rendering-=Frame;if(tray!=null)tray.Dispose();Persist();};
+        win.Closed+=(s,e)=>{timer.Stop();print.Distance.Dispose();CompositionTarget.Rendering-=Frame;if(tray!=null)tray.Dispose();Persist();};
         timer.Interval=TimeSpan.FromSeconds(1);
-        timer.Tick+=(s,e)=>SyncClock(DateTime.Now);
+        timer.Tick+=(s,e)=>{
+            SyncClock(DateTime.Now);
+            if(print.Distance.Poll()){
+                if(locationDialog!=null)locationDialog.Refresh();
+                ResetHover();InvalidateVisual();
+            }
+        };
         timer.Start();
-        win.Loaded+=(s,e)=>{Persist();};
+        win.Loaded+=(s,e)=>{
+            if(b.Origin=="auto")print.Distance.Locate();
+            Persist();
+        };
     }
     public void InstallTray(){
         var icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
@@ -68,6 +78,7 @@ class Widget : FrameworkElement {
         var menu=new Tray.ContextMenuStrip();
         menu.Items.Add("显示日历",null,(s,e)=>Restore());
         menu.Items.Add("打开月历",null,(s,e)=>{Restore();if(!animating)OpenAlbum();});
+        menu.Items.Add("我的位置…",null,(s,e)=>{Restore();EditLocation();});
         menu.Items.Add("退出",null,(s,e)=>win.Close());
         tray.ContextMenuStrip=menu;
         tray.MouseClick+=(s,e)=>{if(e.Button==Tray.MouseButtons.Left)Restore();};
@@ -148,15 +159,24 @@ class Widget : FrameworkElement {
         if(!b.Complete(month))return;
         var dialog=new Microsoft.Win32.SaveFileDialog{Filter="PNG 图片|*.png",FileName="风景月历-"+month.ToString("yyyy-MM")+".png"};
         if(dialog.ShowDialog(win)==true){
-            try{print.Export(dialog.FileName,month);}
+            try{print.Export(dialog.FileName,month,b.Days[Page].Accent);}
             catch(Exception ex){MessageBox.Show("导出失败，"+ex.Message);}
         }
+    }
+    void EditLocation(){
+        if(locationDialog!=null){locationDialog.Activate();return;}
+        locationDialog=new LocationDialog(win,print.Distance,b.Days[Page].Accent,()=>{
+            ResetHover();InvalidateVisual();Persist();
+        });
+        try{locationDialog.ShowDialog();}
+        finally{locationDialog=null;}
     }
     void More(){
         var menu=new ContextMenu{FontFamily=new FontFamily(Print.Sans),FontSize=14};
         Action<string,Action> add=(text,act)=>{var item=new MenuItem{Header=text};item.Click+=(s,e)=>act();menu.Items.Add(item);};
         add("回到今日    Home",GoToday);
         add("风景月历    M",OpenAlbum);
+        add("我的位置…",EditLocation);
         menu.Items.Add(new Separator());
         add(b.Pin?"取消置顶":"窗口置顶",()=>{win.Topmost=b.Pin=!b.Pin;Persist();});
         foreach(double z in new[]{.7,.85,1,1.15,1.3}){
@@ -175,6 +195,7 @@ class Widget : FrameworkElement {
                 if(x>=290&&x<=345&&month>Book.Month(b.First))return "prev";
                 if(x>=525&&x<=583&&month<Book.Month(b.Last))return "next";
             }
+            if(Print.OverProgress(month,x,y))return "progress";
             if(y>592&&x>=690&&b.Complete(month))return "export";
             if(x>=36&&x<834&&y>=112&&y<582){
                 int off=((int)month.DayOfWeek+6)%7,total=DateTime.DaysInMonth(month.Year,month.Month);
@@ -182,6 +203,7 @@ class Widget : FrameworkElement {
                 if(k>=0&&k<total&&b.Days.ContainsKey(month.AddDays(k)))return "day"+k;
             }
         }else{
+            if(b.Origin!=""&&x>=353&&x<=473&&y>=237&&y<=274)return "distance";
             if(Math.Abs(y-Print.IconY)<=19){
                 if(Math.Abs(x-Print.CalendarX)<=18)return "month";
                 if(browsing.HasValue&&Math.Abs(x-Print.TodayX)<=18)return "today";
@@ -205,11 +227,12 @@ class Widget : FrameworkElement {
         if(animating)return;
         string hover=Hit(pt);
         if(hover==print.Hover)return;
-        print.Hover=hover;Cursor=hover==""?Cursors.Arrow:Cursors.Hand;
+        print.Hover=hover;Cursor=hover==""||hover=="progress"?Cursors.Arrow:Cursors.Hand;
         string tip=null;
         if(hover=="page"&&b.Pending&&!browsing.HasValue)tip="撕下旧票，前往今天";
         if(hover=="month")tip="打开月历  M";
         if(hover=="today")tip="回到今日  Home";
+        if(hover=="distance")tip=print.Distance.Status+"\n"+(print.Distance.Ready?"大圆距离，非实际航程。":"")+"点击设置出发地";
         if(hover.StartsWith("day")){
             var d=month.AddDays(int.Parse(hover.Substring(3)));
             tip=b.Days[d].Name+"  ·  "+(d>b.Shown||d>b.Today?"仅预览":b.Saved.Contains(d)?"查看票面":"贴入月历");
@@ -224,7 +247,7 @@ class Widget : FrameworkElement {
         Focus();
         Point pt=e.GetPosition(this);
         string action=Hit(pt);
-        if(action=="page"||action==""){
+        if(action=="page"||action==""||action=="progress"){
             pressed=pt;CaptureMouse();
         }else DoAction(action);
     }
@@ -242,6 +265,7 @@ class Widget : FrameworkElement {
             return;
         }
         switch(action){
+            case "distance":EditLocation();break;
             case "month":OpenAlbum();break;
             case "return":Back();break;
             case "prev":ChangeMonth(-1);break;
@@ -327,6 +351,11 @@ class Widget : FrameworkElement {
         var w=new Widget(model,new Window());
         Action<int,int> click=(x,y)=>w.DoAction(w.Hit(new Point(x+pad,y+pad)));
         Action<bool,string> check=(ok,label)=>{if(!ok)throw new Exception(label);};
+        var distancePoint=new Point(390+pad,255+pad);
+        check(w.Hit(distancePoint)=="page","original ticket without distance");
+        w.print.Distance.Select(City.Search(City.Read(),"上海").First());
+        check(w.Hit(distancePoint)=="distance","click distance");
+        w.print.Distance.Select(null);
         click(580,135);
         check(w.effect==Transition.Turn&&w.Page==first.AddDays(1),"next day");
         Print.Save("preview/turn.png",Print.Render(Proof.FrameWidth,Proof.FrameHeight,1,dc=>{
@@ -360,6 +389,10 @@ class Widget : FrameworkElement {
         check(w.Page==first.AddDays(2)&&model.Saved.Count==1,"same day turns only");
         click(Print.CalendarX,Print.IconY);
         check(w.album&&model.Saved.Count==1,"open album no stamp");
+        check(w.Hit(new Point(435+pad,620+pad))=="progress","centered collection hover");
+        check(w.Hit(new Point(92+pad,620+pad))=="","decoration is passive");
+        click(435,620);
+        check(w.album&&model.Saved.Count==1,"progress does not stamp");
         click(553,37);click(549,146);
         check(w.browsing==new DateTime(2027,1,1),"future from album");
         click(Print.CalendarX,Print.IconY);click(800,37);
@@ -400,7 +433,7 @@ class Widget : FrameworkElement {
         print.D=dc;
         if(effect==Transition.Tear)PaintTear(dc,motion.Elapsed.TotalMilliseconds);
         else if(animating)PaintTurn(dc,motion.Elapsed.TotalMilliseconds);
-        else if(album)print.Album(month,false);
+        else if(album)print.Album(month,false,b.Days[Page].Accent);
         else print.Ticket(b.Days[Page],browsing.HasValue,!browsing.HasValue&&b.Pending);
         dc.Pop();
     }

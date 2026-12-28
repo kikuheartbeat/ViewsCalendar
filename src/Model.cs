@@ -9,8 +9,26 @@ using System.Windows.Media.Imaging;
 
 namespace Views {
 class Place {
+    public const string ClassicAccent="#B64932";
     public DateTime Date;
-    public string Name,Country,Location,Number,LocalName,EnglishName,Typography;
+    public string Name,Country,Location,Number,LocalName,EnglishName,Typography,Kind;
+    public string Accent {
+        get {
+            switch(Kind){
+                case "山":case "峡谷":case "山谷":case "岩石地貌":case "洞穴":case "沙漠":case "盐沼":
+                    return "#A47750"; // 山川地貌
+                case "湖泊":case "河流":case "瀑布":case "湿地":case "运河":case "温泉":
+                    return "#426B9E"; // 江河湖泊
+                case "海洋":return "#398D92"; // 海洋海岸
+                case "森林":case "草原":case "田园":case "花海":case "园林":case "野生动物":
+                    return "#628458"; // 森林原野
+                case "冰川":case "冰雪景观":case "极光":return "#8876A6"; // 冰雪极光
+                case "城镇":return "#C18A38"; // 城镇村落
+                case "建筑":case "遗址":return "#B45448"; // 建筑古迹
+                default:return ClassicAccent; // Older calendars without a type column.
+            }
+        }
+    }
     public double Lat,Lon;
     public int Sheet,Row,Col,N;
     public string Key {get{return Date.ToString("yyyy-MM-dd");}}
@@ -25,6 +43,8 @@ class Book {
     public DateTime Last {get{return Days.Keys.Last();}}
     public double Zoom=1, X=Double.NaN,Y=Double.NaN;
     public bool Pin;
+    // Only persist the selected mode or city ID, never a Windows location fix.
+    public string Origin="";
     public static DateTime Month(DateTime d){return new DateTime(d.Year,d.Month,1);}
     public List<DateTime> InMonth(DateTime d){return Days.Keys.Where(x=>Month(x)==Month(d)).ToList();}
     public bool Complete(DateTime d){var days=InMonth(d);return days.Count>0&&days.All(Saved.Contains);}
@@ -41,8 +61,10 @@ class Book {
         state=stateFile;
         var places=File.ReadAllLines(Path.Combine(Root,"data","places.tsv")).Select((line,index)=>new{v=line.Split('\t'),i=index}).ToDictionary(o=>o.v[4]);
         var names=File.ReadAllLines(Path.Combine(Root,"data","names.tsv")).Select(line=>line.Split('\t')).ToDictionary(a=>a[0]);
+        int kindColumn=-1; // The test week has an extra continent column.
         foreach(string line in File.ReadLines(Path.Combine(Root,"每日风景日历.md"))){
             string[] f=line.Split('|').Select(s=>s.Trim()).ToArray();
+            if(f.Length>1&&f[1]=="日期"){kindColumn=Array.IndexOf(f,"风景类型");continue;}
             DateTime d;
             if(f.Length<7||!DateTime.TryParseExact(f[1],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out d))continue;
             if(!places.ContainsKey(f[3]))throw new Exception("请先在 data/places.tsv 添加该地点的坐标及图稿信息："+f[3]);
@@ -57,6 +79,7 @@ class Book {
                 throw new Exception("请在 data/names.tsv 中填写当地名称、英文名称和字体样式："+f[3]);
             Days.Add(d,new Place{
                 Date=d,Number=int.Parse(f[2]).ToString("000"),Name=f[3].Split('（')[0],Country=f[4],Location=f[5],
+                Kind=kindColumn>=0&&kindColumn<f.Length?f[kindColumn]:"",
                 LocalName=title[1],EnglishName=title[2],Typography=title[3],
                 Lat=double.Parse(item.v[1],CultureInfo.InvariantCulture),Lon=double.Parse(item.v[2],CultureInfo.InvariantCulture),
                 Sheet=sheet,N=n,Row=k/n%n,Col=k%n});
@@ -66,6 +89,11 @@ class Book {
             foreach(string line in File.ReadLines(state)){
                 string[] a=line.Split('=');
                 if(a.Length!=2)continue;
+                if(a[0]=="origin"){
+                    int id;
+                    if(a[1]=="auto"||int.TryParse(a[1],out id)&&id>0)Origin=a[1];
+                    continue;
+                }
                 DateTime day;
                 if(DateTime.TryParseExact(a[1],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out day)&&Days.ContainsKey(day)){
                     if(a[0]=="shown")Shown=day;
@@ -85,6 +113,7 @@ class Book {
     public void Save(){
         if(state==null)return;
         var lines=new List<string>{"shown="+Shown.ToString("yyyy-MM-dd"),"zoom="+Zoom.ToString(CultureInfo.InvariantCulture),"x="+X.ToString(CultureInfo.InvariantCulture),"y="+Y.ToString(CultureInfo.InvariantCulture),"pin="+(Pin?"1":"0")};
+        if(Origin!="")lines.Add("origin="+Origin);
         lines.AddRange(Saved.OrderBy(d=>d).Select(d=>"stamp="+d.ToString("yyyy-MM-dd")));
         Directory.CreateDirectory(Path.GetDirectoryName(state));
         File.WriteAllLines(state+".new",lines);
@@ -97,9 +126,25 @@ class Land {
     public Land(){
         using(var f=new BinaryReader(File.OpenRead(Path.Combine(Book.Root,"data","map.bin")))){
             while(f.BaseStream.Position<f.BaseStream.Length){
-                var p=new Point[f.ReadInt32()];Rect b=Rect.Empty;
-                for(int i=0;i<p.Length;i++){p[i]=new Point(f.ReadSingle(),f.ReadSingle());b.Union(p[i]);}
-                rings.Add(new Ring{Box=b,P=p});
+                int count=f.ReadInt32();
+                var points=new List<Point>(count);
+                Rect bounds=Rect.Empty;
+                for(int i=0;i<count;i++){
+                    double lon=f.ReadSingle(),lat=f.ReadSingle();
+                    // Keep neighboring coastline vertices on the same turn of the globe.
+                    if(i>0)lon+=360*Math.Round((points[i-1].X-lon)/360);
+                    var point=new Point(lon,lat);
+                    points.Add(point);bounds.Union(point);
+                }
+                if(bounds.Height<=0)continue;
+                // A ring winding around a pole must close through the pole, not across the coast.
+                if(Math.Abs(points[count-1].X-points[0].X)>180){
+                    double pole=bounds.Top<0?-90:90;
+                    points.Add(new Point(points[count-1].X,pole));
+                    points.Add(new Point(points[0].X,pole));
+                    bounds.Union(points[count]);
+                }
+                rings.Add(new Ring{Box=bounds,P=points.ToArray()});
             }
         }
     }
@@ -109,12 +154,16 @@ class Land {
         var geo=new StreamGeometry();
         using(var ctx=geo.Open()){
             foreach(var ring in rings){
-                if(!ring.Box.IntersectsWith(area))continue;
-                bool first=true;
-                foreach(var q in ring.P){
-                    Point z=new Point(center.X+(q.X-p.Lon)*dx,center.Y-(q.Y-p.Lat)*unit);
-                    if(first)ctx.BeginFigure(z,true,true);else ctx.LineTo(z,true,false);
-                    first=false;
+                if(ring.Box.Top>area.Bottom||ring.Box.Bottom<area.Top)continue;
+                // A local view can straddle the date line. Include the adjacent world if visible.
+                for(int shift=-360;shift<=360;shift+=360){
+                    if(ring.Box.Left+shift>area.Right||ring.Box.Right+shift<area.Left)continue;
+                    bool first=true;
+                    foreach(var q in ring.P){
+                        Point z=new Point(center.X+(q.X+shift-p.Lon)*dx,center.Y-(q.Y-p.Lat)*unit);
+                        if(first)ctx.BeginFigure(z,true,true);else ctx.LineTo(z,true,false);
+                        first=false;
+                    }
                 }
             }
         }
