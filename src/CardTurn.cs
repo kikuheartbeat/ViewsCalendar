@@ -9,12 +9,13 @@ namespace Views {
 sealed class CardTurn {
     const double MaxAngle=31.5;
     internal const int ExtraLeft=88, ExtraTop=470, ExtraRight=12, ExtraBottom=10;
-    static readonly Rect Page=new Rect(0,0,Print.W,Print.H);
+    readonly Rect Page;
     readonly BitmapSource moving,stationary;
     readonly bool reverse;
     readonly Geometry outline;
     public CardTurn(BitmapSource oldTicket,BitmapSource newTicket,bool reverse,Geometry outline){
         this.reverse=reverse;this.outline=outline;
+        Page=outline.Bounds;
         moving=reverse?newTicket:oldTicket;
         stationary=reverse?oldTicket:newTicket;
     }
@@ -29,8 +30,8 @@ sealed class CardTurn {
         // The left edge starts by sliding sideways, then clears the stack
         // vertically. Its travel is independent from the angular motion.
         double left=-10*Math.Sin(u*Math.PI/2);
-        double midY=Print.H/2-32*u*u-6*Math.Sin(u*Math.PI);
-        return new MatrixTransform(cos,-sin,sin,cos,left-sin*Print.H/2,midY-cos*Print.H/2);
+        double midY=Page.Height/2-32*u*u-6*Math.Sin(u*Math.PI);
+        return new MatrixTransform(cos,-sin,sin,cos,left-sin*Page.Height/2,midY-cos*Page.Height/2);
     }
     public void Draw(DrawingContext dc,double progress){
         double t=reverse?1-progress:progress;
@@ -45,7 +46,7 @@ sealed class CardTurn {
         for(int i=1;i<=9;i++){
             double spread=i*(.35+.8*lift);
             dc.PushTransform(new TranslateTransform(1+lift*3,2+lift*6));
-            dc.PushTransform(new ScaleTransform(1+spread*2/Print.W,1+spread*2/Print.H,Print.W/2,Print.H/2));
+            dc.PushTransform(new ScaleTransform(1+spread*2/Page.Width,1+spread*2/Page.Height,Page.Width/2,Page.Height/2));
             dc.DrawGeometry(Print.ColorOf("#07251309"),null,outline);
             dc.Pop();dc.Pop();
         }

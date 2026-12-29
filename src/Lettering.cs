@@ -77,6 +77,52 @@ class Lettering {
     Place cached;
     DrawingGroup layout;
     internal Rect Bounds {get{return layout.Bounds;}}
+    Place cardPlace;
+    bool reverseFace;
+    DrawingGroup cardText;
+    public DrawingGroup CardText(Place p,bool reverse){
+        if(cardPlace!=p||reverseFace!=reverse){
+            cardText=new DrawingGroup();
+            using(var dc=cardText.Open())CardNames(dc,p,reverse);
+            cardText.Freeze();
+            cardPlace=p;reverseFace=reverse;
+        }
+        return cardText;
+    }
+    public bool OverName(Place p,bool reverse,Point point){
+        // Use each typeset line rather than making the entire footer clickable.
+        foreach(var line in CardText(p,reverse).Children){
+            Rect bounds=line.Bounds;
+            bounds.Inflate(8,6);
+            if(bounds.Contains(point))return true;
+        }
+        return false;
+    }
+    // Position by the visible glyphs, including accents and right-to-left runs.
+    static void CardLine(DrawingContext dc,FormattedText text,Rect slot,bool centered){
+        var ink=text.BuildGeometry(new Point()).Bounds;
+        double scale=Math.Min(1,Math.Min(slot.Width/ink.Width,slot.Height/ink.Height));
+        double x=slot.Left+(centered?(slot.Width-ink.Width*scale)/2:0);
+        double y=slot.Top+(slot.Height-ink.Height*scale)/2;
+        dc.PushTransform(new MatrixTransform(scale,0,0,scale,x-ink.Left*scale,y-ink.Top*scale));
+        dc.DrawText(text,new Point());
+        dc.Pop();
+    }
+    public static void CardNames(DrawingContext dc,Place p,bool reverse,bool hover=false){
+        var style=Styles[p.Typography];
+        string color=hover?p.Accent:Print.Ink;
+        var title=style.Line(p.LocalName,style.Size*.62,color);
+        if(reverse){
+            CardLine(dc,title,new Rect(22,13,245,28),false);
+            CardLine(dc,Han.Line(p.Name,16,color),new Rect(22,48,316,17),false);
+            CardLine(dc,English.Line(p.EnglishName,15,hover?p.Accent:Print.Gray),new Rect(22,70,316,16),false);
+        }else if(style.Line(p.LocalName,17,Print.Ink).Width>316){
+            var lines=Split(style,p.LocalName);
+            double step=42.0/lines.Length;
+            for(int i=0;i<lines.Length;i++)
+                CardLine(dc,style.Line(lines[i],21,color),new Rect(22,386+i*step,316,step-4),true);
+        }else CardLine(dc,title,new Rect(22,390,316,30),true);
+    }
     public void Draw(DrawingContext dc,Place p){
         if(cached!=p){
             layout=new DrawingGroup();

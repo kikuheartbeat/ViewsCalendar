@@ -9,8 +9,23 @@ using System.Windows.Media;
 
 namespace Views {
 class LocationDialog : Window {
+    readonly LocationPanel panel;
+    public LocationDialog(Window owner,DistanceSource distance,string accent,Action onChange){
+        Title="我的位置 · 每日风景日历";Owner=owner;ShowInTaskbar=false;
+        WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        Width=460;SizeToContent=SizeToContent.Height;ResizeMode=ResizeMode.NoResize;
+        Background=Print.ColorOf(Print.Paper);FontFamily=new FontFamily(Print.Sans);FontSize=14;
+        panel=new LocationPanel(distance,accent,onChange,Close){Margin=new Thickness(22,18,22,20)};
+        Content=panel;
+        KeyDown+=(s,e)=>{if(e.Key==Key.Escape)Close();};
+        Loaded+=(s,e)=>panel.FocusSearch();
+    }
+    public void Refresh(){panel.Refresh();}
+}
+
+class LocationPanel : StackPanel {
     readonly DistanceSource source;
-    readonly Action changed;
+    readonly Action changed,confirmed;
     readonly TextBlock status;
     readonly TextBox search;
     readonly ListBox results;
@@ -27,43 +42,44 @@ class LocationDialog : Window {
         button.Click+=(s,e)=>run();
         return button;
     }
-    public LocationDialog(Window owner,DistanceSource distance,string accent,Action onChange){
-        source=distance;changed=onChange;
-        Title="我的位置 · 每日风景日历";Owner=owner;ShowInTaskbar=false;
-        WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Width=460;SizeToContent=SizeToContent.Height;ResizeMode=ResizeMode.NoResize;
-        Background=Print.ColorOf(Print.Paper);FontFamily=new FontFamily(Print.Sans);FontSize=14;
-        var panel=new StackPanel{Margin=new Thickness(22,18,22,20)};
-        Content=panel;
+    public LocationPanel(DistanceSource distance,string accent,Action onChange,Action onConfirm=null){
+        source=distance;changed=onChange;confirmed=onConfirm;
+        bool embedded=confirmed==null;
         var top=new DockPanel();
         locate=Command("自动定位",()=>{source.Locate();Refresh();changed();});
         DockPanel.SetDock(locate,Dock.Right);top.Children.Add(locate);
-        var title=Label("我的位置",21,Print.Ink);title.FontWeight=FontWeights.Bold;
-        top.Children.Add(title);panel.Children.Add(top);
-        status=Label("",14,accent);status.Margin=new Thickness(0,10,0,7);
-        panel.Children.Add(status);
-        panel.Children.Add(Label("开启自动定位后，每次启动时读取一次 Windows 位置。日历不保存定位坐标，距离在本机计算。",12,Print.Gray));
-        panel.Children.Add(new Separator{Margin=new Thickness(0,15,0,13)});
-        panel.Children.Add(Label("手动选择出发城市",15,Print.Ink));
+        Children.Add(top);
+        status=Label("",14,accent);
+        if(embedded)top.Children.Add(status);
+        else{
+            var title=Label("我的位置",21,Print.Ink);title.FontWeight=FontWeights.Bold;
+            top.Children.Add(title);
+            status.Margin=new Thickness(0,10,0,7);
+            Children.Add(status);
+        }
+        Children.Add(Label("开启自动定位后，每次启动时读取一次 Windows 位置。日历不保存定位坐标，距离在本机计算。",12,Print.Gray));
+        Children.Add(new Separator{Margin=new Thickness(0,12,0,10)});
+        Children.Add(Label("手动选择出发城市",15,Print.Ink));
         search=new TextBox{Padding=new Thickness(8,6,8,6),Margin=new Thickness(0,8,0,6),
             BorderBrush=Print.ColorOf(Print.Line),MaxLength=80};
-        panel.Children.Add(search);
+        Children.Add(search);
         count=Label("",12,Print.Gray);
-        panel.Children.Add(count);
-        results=new ListBox{Height=Math.Max(100,Math.Min(224,SystemParameters.WorkArea.Height-420)),
+        Children.Add(count);
+        results=new ListBox{Height=embedded?94:Math.Max(100,Math.Min(224,SystemParameters.WorkArea.Height-420)),
             FontSize=14,Foreground=Print.ColorOf(Print.Ink),BorderBrush=Print.ColorOf(Print.Line),
             Margin=new Thickness(0,6,0,15)};
         var itemStyle=new Style(typeof(ListBoxItem));
         itemStyle.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(7,5,7,5)));
         results.ItemContainerStyle=itemStyle;
-        panel.Children.Add(results);
+        Children.Add(results);
         var bottom=new DockPanel();
-        var off=Command("关闭距离显示",()=>{source.Select(null);changed();Close();});
+        var off=Command("关闭距离显示",()=>Select(null));
         bottom.Children.Add(off);
         use=Command("使用所选城市",Choose);
         use.HorizontalAlignment=HorizontalAlignment.Right;
-        use.Background=Print.ColorOf(Print.Ink);use.Foreground=Brushes.White;
-        bottom.Children.Add(use);panel.Children.Add(bottom);
+        use.Background=Print.ColorOf(Print.Ink);
+        use.IsEnabledChanged+=(s,e)=>use.Foreground=Print.ColorOf(use.IsEnabled?"#FFFFFF":Print.Gray);
+        bottom.Children.Add(use);Children.Add(bottom);
         try{cities=City.Read().ToList();}
         catch(IOException){}catch(UnauthorizedAccessException){}
         search.TextChanged+=(s,e)=>Filter();
@@ -74,13 +90,12 @@ class LocationDialog : Window {
         results.MouseDoubleClick+=(s,e)=>{
             if(ItemsControl.ContainerFromElement(results,e.OriginalSource as DependencyObject) is ListBoxItem)Choose();
         };
-        KeyDown+=(s,e)=>{
-            if(e.Key==Key.Escape)Close();
-            if(e.Key==Key.Enter&&(search.IsKeyboardFocused||results.IsKeyboardFocusWithin))Choose();
+        PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Enter&&(search.IsKeyboardFocused||results.IsKeyboardFocusWithin)){Choose();e.Handled=true;}
         };
-        Loaded+=(s,e)=>search.Focus();
         Filter();Refresh();
     }
+    public void FocusSearch(){search.Focus();}
     public void Refresh(){
         status.Text=source.Status;
         locate.IsEnabled=!source.Locating;
@@ -101,7 +116,11 @@ class LocationDialog : Window {
     void Choose(){
         City city=results.SelectedItem as City;
         if(city==null)return;
-        source.Select(city);changed();Close();
+        Select(city);
+    }
+    void Select(City city){
+        source.Select(city);Refresh();changed();
+        if(confirmed!=null)confirmed();
     }
 }
 }

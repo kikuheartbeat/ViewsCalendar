@@ -7,7 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.IO;
 namespace Views {
-class Print {
+partial class Print {
     public Book B;
     public readonly DistanceSource Distance;
     public Gallery Gallery=new Gallery();
@@ -61,7 +61,7 @@ class Print {
         foreach(int i in new[]{-1,1}){L(x+i*5,y,x+i*9,y,c,1.25);L(x,y+i*5,x,y+i*9,c,1.25);}
     }
     static ImageBrush texture;
-    public void Grain(int h){
+    public void Grain(int h,int width=W){
         if(texture==null){
             var pixels=new byte[160*160*4];Random rand=new Random(17);
             for(int i=0;i<pixels.Length;i+=4){
@@ -72,7 +72,7 @@ class Print {
             texture=new ImageBrush(tile){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,100,100),Stretch=Stretch.Fill};
             texture.Freeze();
         }
-        D.DrawRectangle(texture,null,new Rect(0,0,W,h));
+        D.DrawRectangle(texture,null,new Rect(0,0,width,h));
     }
     Geometry outline;
     public Geometry Outline(){
@@ -82,6 +82,14 @@ class Print {
             shape.Freeze();outline=shape;
         }
         return outline;
+    }
+    const string MapCoast="#A7B7B5",MapGrid="#C6D1CE",MapAxis="#97AFAA";
+    void DrawLand(Geometry land){
+        D.DrawGeometry(ColorOf("#DFE5E0"),Stroke(MapCoast,.95),land);
+    }
+    void MapMarker(Point pt,string accent){
+        D.PushOpacity(.52);Dot(pt.X,pt.Y,11,null,accent,1);D.Pop();
+        Dot(pt.X,pt.Y,5.5,accent,Paper,2);
     }
     Place cached;
     StreamGeometry map;
@@ -96,29 +104,54 @@ class Print {
         // Use absolute positions so even very large continental outlines fade locally.
         fade.MappingMode=BrushMappingMode.Absolute;fade.StartPoint=new Point(178,0);fade.EndPoint=new Point(558,0);
         D.PushOpacityMask(fade);
-        D.DrawGeometry(ColorOf("#DFE5E0"),Stroke("#A7B7B5",.95),map);
+        DrawLand(map);
         double dx=unit*Math.Cos(p.Lat*Math.PI/180);
         int step=1;while(step*dx<39)step++;
-        for(double x=pt.X-step*dx*10;x<W;x+=step*dx)L(x,0,x,226,"#C6D1CE",.75);
+        for(double x=pt.X-step*dx*10;x<W;x+=step*dx)L(x,0,x,226,MapGrid,.75);
         double dy=unit*Math.Ceiling(42/unit);
-        for(double y=pt.Y-dy*6;y<226;y+=dy)L(180,y,580,y,"#C6D1CE",.75);
-        L(180,pt.Y,580,pt.Y,"#97AFAA",1);L(pt.X,0,pt.X,226,"#97AFAA",1);
+        for(double y=pt.Y-dy*6;y<226;y+=dy)L(180,y,580,y,MapGrid,.75);
+        L(180,pt.Y,580,pt.Y,MapAxis);L(pt.X,0,pt.X,226,MapAxis);
         D.Pop();D.Pop();
-        D.PushOpacity(.52);Dot(pt.X,pt.Y,11,null,p.Accent,1);D.Pop();
-        Dot(pt.X,pt.Y,5.5,p.Accent,Paper,2);
+        MapMarker(pt,p.Accent);
     }
     public void Image(Place p,double x,double y,double size){
         D.DrawImage(Gallery.Art(p),new Rect(x,y,size,size));
     }
-    void Code(Place p,int start){
-        Random code=new Random(p.Date.DayOfYear+int.Parse(p.Number));
-        for(int x=start;x<550;){int width=code.Next(1,4);Box(x,242,width,25,Ink);x+=width+code.Next(1,4);}
+    public Rect BarcodeBox {get{return B.Origin==""?new Rect(414,242,136,25):new Rect(481,242,69,25);}}
+    public static readonly Rect LargeTicketCodeBox=new Rect(323,16,224,224);
+    void Barcode(Place p){
+        var box=BarcodeBox;
+        var pattern=new Random(p.Date.DayOfYear+int.Parse(p.Number));
+        for(int x=(int)box.Left;x<box.Right;){
+            int width=pattern.Next(1,4);
+            Box(x,box.Top,width,box.Height,Hover=="barcode"?p.Accent:Ink);
+            x+=width+pattern.Next(1,4);
+        }
+    }
+    Place codePlace;
+    DrawingGroup code;
+    DrawingGroup CodeFor(Place p){
+        if(codePlace!=p){
+            code=CardCode.Create(p);
+            codePlace=p;
+        }
+        return code;
+    }
+    void DrawLargeCode(Place p,Rect enlarged,Geometry outlineShape){
+        D.DrawGeometry(ColorOf("#A0203548"),null,outlineShape);
+        Box(enlarged.X-10,enlarged.Y-10,enlarged.Width+20,enlarged.Height+54,Paper,12);
+        CardCode.Draw(D,CodeFor(p),enlarged);
+        T(p.Name,enlarged.X+enlarged.Width/2,enlarged.Bottom+16,17,Ink,Sans,true,.5,enlarged.Width-16);
+    }
+    void Coordinates(Place p,double x,double y,bool centered=false){
+        const double gap=19,radius=9;
+        double textX=x+(centered?(gap+radius)/2:gap);
+        double width=T(p.Coords,textX,y,15,Gray,Mono,true,centered?.5:0,162);
+        Target(textX-gap-(centered?width/2:0),y,Gray);
     }
     void Route(Place p){
         bool enabled=B.Origin!="";
-        double x=enabled?169:220;
-        Target(x,255,Gray);
-        T(p.Coords,x+19,255,15,Gray,Mono,true,0,162);
+        Coordinates(p,enabled?169:220,255);
         if(enabled){
             D.PushTransform(new TranslateTransform(367,255));
             D.PushTransform(new ScaleTransform(.76,.76));
@@ -127,7 +160,10 @@ class Print {
             T(Distance.Label(p),385,255,15,Hover=="distance"?p.Accent:Gray,
                 Distance.Ready?Mono:Sans,true,0,80);
         }
-        Code(p,enabled?481:414);
+        Barcode(p);
+    }
+    static string Weekday(DateTime day){
+        return "星期"+"日一二三四五六"[(int)day.DayOfWeek]+"   "+day.ToString("ddd",CultureInfo.InvariantCulture).ToUpperInvariant();
     }
     public void Ticket(Place p,bool preview,bool ready){
         DateTime day=p.Date;
@@ -139,7 +175,7 @@ class Print {
         T("D A I L Y   P A S S",61,32,12,Ink,"Bahnschrift",true);
         T(day.ToString("yyyy  /  MM"),91,72,17,p.Accent,Mono,true,.5);
         T(day.ToString("dd"),90,131,113,Ink,Serif,false,.5);
-        T("星期"+"日一二三四五六"[(int)day.DayOfWeek]+"   "+day.ToString("ddd",CultureInfo.InvariantCulture).ToUpperInvariant(),91,199,16,Ink,Sans,true,.5);
+        T(Weekday(day),91,199,16,Ink,Sans,true,.5);
         Dot(46,255,8,null,Gray,1.4);L(46,250,46,255,Gray,1.4);L(46,255,50,257,Gray,1.4);
         T(Now.ToString("HH:mm"),65,255,26,Ink,Mono,true);
         T("N° "+p.Number,211,33,15,Gray,Mono);
@@ -152,6 +188,7 @@ class Print {
         Image(p,596,15,258);
         for(int y=17;y<276;y+=10)L(Cut,y,Cut,y+4,ready?p.Accent:"#9EAAA7",1.45);
         Grain(H);D.Pop();D.DrawGeometry(null,Stroke("#4080735B",1),Outline());
+        if(LargeCode)DrawLargeCode(p,LargeTicketCodeBox,Outline());
     }
     public static bool OverProgress(DateTime month,double x,double y){
         return Math.Abs(y-620)<=18&&Math.Abs(x-W/2)<=(MonthArt.IsTest(month)?104:72);

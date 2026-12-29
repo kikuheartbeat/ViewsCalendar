@@ -42,7 +42,7 @@ class Book {
     public DateTime First {get{return Days.Keys.First();}}
     public DateTime Last {get{return Days.Keys.Last();}}
     public double Zoom=1, X=Double.NaN,Y=Double.NaN;
-    public bool Pin;
+    public bool Pin,Card;
     // Only persist the selected mode or city ID, never a Windows location fix.
     public string Origin="";
     public static DateTime Month(DateTime d){return new DateTime(d.Year,d.Month,1);}
@@ -54,7 +54,10 @@ class Book {
         if(!Days.ContainsKey(Shown)||Shown>Today) Shown=Days.Keys.LastOrDefault(x=>x<=Today);
         if(Shown==default(DateTime)) Shown=First;
     }
-    public void Advance(){Shown=Days.Keys.Last(x=>x<=Today);}
+    public void Advance(){
+        // Pending guarantees the next scheduled page is no later than today.
+        if(Pending)Shown=Days.Keys.First(x=>x>Shown);
+    }
     public bool Collect(DateTime day){return day<=Shown&&day<=Today&&Days.ContainsKey(day)&&Saved.Add(day);}
     string state;
     public Book(DateTime today,string stateFile){
@@ -89,6 +92,7 @@ class Book {
             foreach(string line in File.ReadLines(state)){
                 string[] a=line.Split('=');
                 if(a.Length!=2)continue;
+                if(a[0]=="layout"){Card=a[1]=="card";continue;}
                 if(a[0]=="origin"){
                     int id;
                     if(a[1]=="auto"||int.TryParse(a[1],out id)&&id>0)Origin=a[1];
@@ -113,6 +117,7 @@ class Book {
     public void Save(){
         if(state==null)return;
         var lines=new List<string>{"shown="+Shown.ToString("yyyy-MM-dd"),"zoom="+Zoom.ToString(CultureInfo.InvariantCulture),"x="+X.ToString(CultureInfo.InvariantCulture),"y="+Y.ToString(CultureInfo.InvariantCulture),"pin="+(Pin?"1":"0")};
+        lines.Add("layout="+(Card?"card":"ticket"));
         if(Origin!="")lines.Add("origin="+Origin);
         lines.AddRange(Saved.OrderBy(d=>d).Select(d=>"stamp="+d.ToString("yyyy-MM-dd")));
         Directory.CreateDirectory(Path.GetDirectoryName(state));

@@ -1,5 +1,7 @@
 # Local Windows builds and release archives
 /ViewsCalendar.exe
+/dist/
+/backups/
 /*.zip
 *.pdb
 *.bak

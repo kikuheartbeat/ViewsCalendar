@@ -47,6 +47,8 @@ class DistanceSource : IDisposable {
     GeoCoordinateWatcher watcher;
     readonly Stopwatch elapsed=new Stopwatch();
     GeoCoordinate origin;
+    string cityName;
+    public string OriginLabel {get{return Automatic?"当前位置":cityName??"出发地";}}
     public bool Ready {get{return origin!=null;}}
     public bool Automatic {get{return book.Origin=="auto";}}
     public bool Locating {get{return watcher!=null;}}
@@ -64,6 +66,7 @@ class DistanceSource : IDisposable {
     public void Select(City city){
         StopRequest();
         book.Origin=city==null?"":city.Id;
+        cityName=city==null?null:city.Name;
         origin=city==null?null:city.Point;
         Status=city==null?"距离显示已关闭":"出发地   "+city;
     }

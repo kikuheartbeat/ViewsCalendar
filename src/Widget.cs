@@ -23,7 +23,7 @@ class Widget : FrameworkElement {
     DateTime Page {get{return browsing??b.Shown;}}
     bool album,fromAlbum;
     Point? pressed;
-    enum Transition {None,Turn,Reverse,Tear}
+    enum Transition {None,Turn,Reverse,Tear,Flip}
     Transition effect;
     bool animating {get{return effect!=Transition.None;}}
     int queued;
@@ -34,6 +34,7 @@ class Widget : FrameworkElement {
     Geometry[] halves;
     Tray.NotifyIcon tray;
     LocationDialog locationDialog;
+    Guide guide;
     const int pad=16;
     public Widget(Book book,Window window){
         win=window;b=book;print=new Print(b);month=Book.Month(b.Shown);halves=CutEdges();
@@ -46,8 +47,9 @@ class Widget : FrameworkElement {
         Fit();
         win.KeyDown+=(s,e)=>{
             SyncClock(DateTime.Now);
+            if(pressed.HasValue&&e.Key==Key.Escape){CancelPress();return;}
             if(e.Key==Key.Escape){
-                if(!animating){if(album||browsing.HasValue)Back();else win.Hide();}
+                if(!animating){if(print.LargeCode)DoAction("qr");else if(print.CardBack)Flip();else if(album||browsing.HasValue)Back();else win.Hide();}
             }else if(e.Key==Key.M)OpenAlbum();
             else if(e.Key==Key.Home)GoToday();
             else if(album){
@@ -63,32 +65,44 @@ class Widget : FrameworkElement {
             SyncClock(DateTime.Now);
             if(print.Distance.Poll()){
                 if(locationDialog!=null)locationDialog.Refresh();
+                if(guide!=null)guide.RefreshLocation();
                 ResetHover();InvalidateVisual();
             }
         };
         timer.Start();
-        win.Loaded+=(s,e)=>{
-            if(b.Origin=="auto")print.Distance.Locate();
-            Persist();
-        };
     }
     public void InstallTray(){
         var icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
         tray=new Tray.NotifyIcon{Text="每日风景日历",Icon=icon,Visible=true};
         var menu=new Tray.ContextMenuStrip();
         menu.Items.Add("显示日历",null,(s,e)=>Restore());
-        menu.Items.Add("打开月历",null,(s,e)=>{Restore();if(!animating)OpenAlbum();});
-        menu.Items.Add("我的位置…",null,(s,e)=>{Restore();EditLocation();});
+        menu.Items.Add("打开月历",null,(s,e)=>{Restore();if(!animating&&guide==null&&locationDialog==null)OpenAlbum();});
+        menu.Items.Add("我的位置…",null,(s,e)=>{Restore();if(guide==null)EditLocation();});
+        menu.Items.Add(Guide.MenuTitle,null,(s,e)=>{Restore();if(locationDialog==null)ShowGuide();});
         menu.Items.Add("退出",null,(s,e)=>win.Close());
         tray.ContextMenuStrip=menu;
         tray.MouseClick+=(s,e)=>{if(e.Button==Tray.MouseButtons.Left)Restore();};
     }
-    public void Restore(){win.Show();win.Activate();Focus();InvalidateVisual();}
+    public void Restore(){
+        if(guide!=null){guide.Activate();return;}
+        if(locationDialog!=null){locationDialog.Activate();return;}
+        win.Show();win.Activate();Focus();InvalidateVisual();
+    }
     void Persist(){
         try{b.Save();}catch(Exception ex){MessageBox.Show("暂时无法保存收藏和位置。\n"+ex.Message,win.Title);}
     }
+    int DisplayW {get{return album?Print.W:print.PageWidth;}}
+    int DisplayH {get{return album?Print.MH:print.PageHeight;}}
+    void SwitchLayout(){
+        if(animating)return;
+        b.Card=!b.Card;
+        print.CardBack=false;album=false;
+        halves=CutEdges();
+        Fit();Persist();
+    }
     void Fit(){
-        Width=Print.W+2*pad;Height=(album?Print.MH:Print.H)+2*pad;
+        CancelPress();
+        Width=DisplayW+2*pad;Height=DisplayH+2*pad;
         Rect area=SystemParameters.WorkArea;
         double scale=Math.Min(b.Zoom,Math.Min(area.Width/Width,area.Height/Height));
         double visibleWidth=Width*scale,visibleHeight=Height*scale;
@@ -100,10 +114,10 @@ class Widget : FrameworkElement {
         if(area.Contains(new Point(x+35,y+40))){x=Math.Max(area.Left,Math.Min(x,area.Right-visibleWidth));y=Math.Max(area.Top,Math.Min(y,area.Bottom-visibleHeight));}
         // Keep the visible ticket as the reference for zoom, dragging and saved
         // position. Transparent space above it is only for the rotating ticket.
-        leftMargin=album?0:Math.Max(0,Math.Min(x-bounds.Left,CardTurn.ExtraLeft*scale));
-        topMargin=album?0:Math.Max(0,Math.Min(y-bounds.Top,CardTurn.ExtraTop*scale));
+        leftMargin=album?0:Math.Max(0,Math.Min(x-bounds.Left,(b.Card?150:CardTurn.ExtraLeft)*scale));
+        topMargin=album?0:Math.Max(0,Math.Min(y-bounds.Top,(b.Card?225:CardTurn.ExtraTop)*scale));
         Canvas.SetLeft(this,leftMargin/scale);Canvas.SetTop(this,topMargin/scale);
-        surface.Width=Width+leftMargin/scale+(album?0:CardTurn.ExtraRight);
+        surface.Width=Width+leftMargin/scale+(album?0:b.Card?88:CardTurn.ExtraRight);
         surface.Height=Height+topMargin/scale+(album?0:CardTurn.ExtraBottom);
         win.Width=surface.Width*scale;win.Height=surface.Height*scale;
         win.Left=x-leftMargin;win.Top=y-topMargin;
@@ -113,8 +127,9 @@ class Widget : FrameworkElement {
         bool rollover=now.Date!=b.Today;
         if(!rollover&&now.Minute==print.Now.Minute&&now.Hour==print.Now.Hour)return;
         if(rollover){
+            CancelPress();
             StopEffect();
-            browsing=null;fromAlbum=false;
+            browsing=null;fromAlbum=false;print.CardBack=false;
             b.Tick(now);
             ResetHover();
         }
@@ -128,7 +143,7 @@ class Widget : FrameworkElement {
         if(effect==Transition.Tear)return;
         StopEffect();
         if(!album)month=Book.Month(Page);
-        album=true;Fit();
+        print.CardBack=false;album=true;Fit();
     }
     void Back(){
         if(album){album=false;Fit();}
@@ -143,7 +158,7 @@ class Widget : FrameworkElement {
     void GoToday(){
         if(effect==Transition.Tear)return;
         StopEffect();
-        fromAlbum=false;
+        fromAlbum=false;print.CardBack=false;
         if(album){album=false;Fit();}
         if(b.Pending){
             browsing=null;
@@ -171,12 +186,30 @@ class Widget : FrameworkElement {
         try{locationDialog.ShowDialog();}
         finally{locationDialog=null;}
     }
+    void ShowGuide(){
+        if(guide!=null||animating)return;
+        guide=new Guide(print);
+        if(win.IsVisible){guide.Owner=win;guide.ShowInTaskbar=false;}
+        try{
+            guide.ShowDialog();
+            if(guide.Card!=b.Card)SwitchLayout();
+            else{ResetHover();InvalidateVisual();Persist();}
+        }finally{guide=null;}
+    }
     void More(){
         var menu=new ContextMenu{FontFamily=new FontFamily(Print.Sans),FontSize=14};
         Action<string,Action> add=(text,act)=>{var item=new MenuItem{Header=text};item.Click+=(s,e)=>act();menu.Items.Add(item);};
-        add("回到今日    Home",GoToday);
+        add(b.Card?"切换为机票":"切换为拍立得卡片",SwitchLayout);
+        if(b.Card&&!album){
+            add(print.CardBack?"查看卡片正面":"查看卡片背面",Flip);
+            if(Page<=b.Shown&&Page<=b.Today&&!b.Saved.Contains(Page))
+                add("收藏到月历",()=>Stamp(Page));
+        }
+        menu.Items.Add(new Separator());
+        add(b.Pending?"继续撕页    Home":"回到今日    Home",GoToday);
         add("风景月历    M",OpenAlbum);
         add("我的位置…",EditLocation);
+        add(Guide.MenuTitle,ShowGuide);
         menu.Items.Add(new Separator());
         add(b.Pin?"取消置顶":"窗口置顶",()=>{win.Topmost=b.Pin=!b.Pin;Persist();});
         foreach(double z in new[]{.7,.85,1,1.15,1.3}){
@@ -188,7 +221,7 @@ class Widget : FrameworkElement {
     }
     string Hit(Point pt){
         double x=pt.X-pad,y=pt.Y-pad;
-        if(x<0||y<0||x>Print.W||y>(album?Print.MH:Print.H))return "";
+        if(x<0||y<0||x>DisplayW||y>DisplayH)return "";
         if(album){
             if(y<70){
                 if(x>735)return "return";
@@ -203,6 +236,9 @@ class Widget : FrameworkElement {
                 if(k>=0&&k<total&&b.Days.ContainsKey(month.AddDays(k)))return "day"+k;
             }
         }else{
+            if(b.Card)return print.CardHit(b.Days[Page],x,y,browsing.HasValue);
+            if(print.LargeCode)return "qr";
+            if(print.BarcodeBox.Contains(new Point(x,y)))return "barcode";
             if(b.Origin!=""&&x>=353&&x<=473&&y>=237&&y<=274)return "distance";
             if(Math.Abs(y-Print.IconY)<=19){
                 if(Math.Abs(x-Print.CalendarX)<=18)return "month";
@@ -213,6 +249,10 @@ class Widget : FrameworkElement {
         return "";
     }
     void ResetHover(){print.Hover="";Cursor=Cursors.Arrow;ToolTip=null;}
+    void CancelPress(){
+        pressed=null;
+        if(IsMouseCaptured)ReleaseMouseCapture();
+    }
     protected override void OnMouseMove(MouseEventArgs e){
         var pt=e.GetPosition(this);
         if(pressed.HasValue&&e.LeftButton==MouseButtonState.Pressed){
@@ -227,12 +267,15 @@ class Widget : FrameworkElement {
         if(animating)return;
         string hover=Hit(pt);
         if(hover==print.Hover)return;
-        print.Hover=hover;Cursor=hover==""||hover=="progress"?Cursors.Arrow:Cursors.Hand;
+        print.Hover=hover;Cursor=hover==""||hover=="progress"||hover=="back"?Cursors.Arrow:Cursors.Hand;
         string tip=null;
-        if(hover=="page"&&b.Pending&&!browsing.HasValue)tip="撕下旧票，前往今天";
+        if(hover=="page"&&b.Pending&&!browsing.HasValue)tip=b.Card?"撕下并收藏这张旧卡":"撕下并收藏这张旧票";
+        if(hover=="flip")tip=print.CardBack?"点击名称翻回正面":"点击名称查看地图、距离和二维码";
+        if(hover=="qr"&&!print.LargeCode)tip="点击放大二维码，扫码查看卡片信息";
+        if(hover=="barcode")tip="点击条形码，显示当天的二维码";
         if(hover=="month")tip="打开月历  M";
-        if(hover=="today")tip="回到今日  Home";
-        if(hover=="distance")tip=print.Distance.Status+"\n"+(print.Distance.Ready?"大圆距离，非实际航程。":"")+"点击设置出发地";
+        if(hover=="today")tip=b.Pending?"继续撕页  Home":"回到今日  Home";
+        if(hover=="distance")tip=print.Distance.Status+"\n"+(print.Distance.Ready?print.Distance.Label(b.Days[Page]).Replace(" km"," 公里")+"，大圆距离，非实际航程。\n":"")+"点击设置出发地";
         if(hover.StartsWith("day")){
             var d=month.AddDays(int.Parse(hover.Substring(3)));
             tip=b.Days[d].Name+"  ·  "+(d>b.Shown||d>b.Today?"仅预览":b.Saved.Contains(d)?"查看票面":"贴入月历");
@@ -240,23 +283,24 @@ class Widget : FrameworkElement {
         ToolTip=tip;InvalidateVisual();
     }
     protected override void OnMouseLeave(MouseEventArgs e){ResetHover();InvalidateVisual();}
-    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e){if(!animating)More();}
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e){if(!animating){CancelPress();More();}}
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e){
-        if(effect==Transition.Tear)return;
+        if(effect==Transition.Tear||effect==Transition.Flip)return;
         SyncClock(DateTime.Now);
         Focus();
         Point pt=e.GetPosition(this);
         string action=Hit(pt);
-        if(action=="page"||action==""||action=="progress"){
-            pressed=pt;CaptureMouse();
+        if(action=="barcode"||action=="qr"||action=="flip"||action=="back"||action=="page"||action==""||action=="progress"){
+            if(CaptureMouse())pressed=pt;
         }else DoAction(action);
     }
     protected override void OnLostMouseCapture(MouseEventArgs e){pressed=null;}
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e){
         if(!pressed.HasValue)return;
-        string down=Hit(pressed.Value),up=Hit(e.GetPosition(this));
-        pressed=null;ReleaseMouseCapture();
-        if(down=="page"&&up=="page")DoAction("page");
+        Point start=pressed.Value,end=e.GetPosition(this);
+        CancelPress();
+        string action=Hit(start);
+        if((action=="page"||action=="flip"||action=="qr"||action=="barcode")&&Hit(end)==action)DoAction(action);
     }
     void DoAction(string action){
         if(action.StartsWith("day")){
@@ -265,6 +309,8 @@ class Widget : FrameworkElement {
             return;
         }
         switch(action){
+            case "flip":Flip();break;
+            case "barcode":case "qr":print.LargeCode=!print.LargeCode;ResetHover();InvalidateVisual();break;
             case "distance":EditLocation();break;
             case "month":OpenAlbum();break;
             case "return":Back();break;
@@ -275,22 +321,31 @@ class Widget : FrameworkElement {
             case "page":NextPage(1);break;
         }
     }
-    static Geometry[] CutEdges(){
+    Geometry[] CutEdges(){
         Geometry[] edges=new Geometry[2];
         for(int side=0;side<2;side++){
-            double x=side==0?-1:Print.W+1;var rand=new Random(86);
+            double x=side==0?-1:print.PageWidth+1;var rand=new Random(86);
             StreamGeometry shape=new StreamGeometry();
             using(var ctx=shape.Open()){
                 ctx.BeginFigure(new Point(x,-1),true,true);
-                for(int y=-1;y<=Print.H+2;y+=3)ctx.LineTo(new Point(Print.Cut+rand.NextDouble()*4-2,y),true,false);
-                ctx.LineTo(new Point(x,Print.H+2),true,false);
+                for(int y=-1;y<=print.PageHeight+2;y+=3)ctx.LineTo(new Point(print.TearX+rand.NextDouble()*4-2,y),true,false);
+                ctx.LineTo(new Point(x,print.PageHeight+2),true,false);
             }
             shape.Freeze();edges[side]=shape;
         }
         return edges;
     }
     BitmapSource Shot(DateTime day,bool preview,bool ready){
-        return Print.Render(Print.W,Print.H,1.5,dc=>{print.D=dc;print.Ticket(b.Days[day],preview,ready);});
+        return Print.Render(print.PageWidth,print.PageHeight,1.5,dc=>{print.D=dc;print.DailyPage(b.Days[day],preview,ready);});
+    }
+    void Flip(){
+        if(!b.Card||animating||album)return;
+        ResetHover();
+        bool ready=!browsing.HasValue&&b.Pending;
+        oldTicket=Shot(Page,browsing.HasValue,ready);
+        print.CardBack=!print.CardBack;
+        newTicket=Shot(Page,browsing.HasValue,ready);
+        StartEffect(Transition.Flip);
     }
     void NextPage(int direction){
         if(album||effect==Transition.Tear||b.Days.Count<2)return;
@@ -306,26 +361,28 @@ class Widget : FrameworkElement {
     void Turn(DateTime target,bool reverse){
         ResetHover();
         oldTicket=Shot(Page,browsing.HasValue,false);
+        print.CardBack=false;
         browsing=target==b.Shown?(DateTime?)null:target;
         newTicket=Shot(target,browsing.HasValue,!browsing.HasValue&&b.Pending);
-        cardTurn=new CardTurn(oldTicket,newTicket,reverse,print.Outline());
+        cardTurn=new CardTurn(oldTicket,newTicket,reverse,print.PageOutline);
         StartEffect(reverse?Transition.Reverse:Transition.Turn);
     }
     void Tear(){
         if(!b.Pending||animating)return;
         ResetHover();
         oldTicket=Shot(b.Shown,false,true);
+        print.CardBack=false;
         b.Collect(b.Shown);b.Advance();Persist();
         fromAlbum=false;browsing=null;
-        newTicket=Shot(b.Shown,false,false);
+        newTicket=Shot(b.Shown,false,b.Pending);
         StartEffect(Transition.Tear);
     }
     void StartEffect(Transition next){
         effect=next;motion.Restart();CompositionTarget.Rendering+=Frame;InvalidateVisual();
     }
-    const double TurnDuration=570;
+    const double TurnDuration=570,FlipDuration=420;
     void Frame(object sender,EventArgs e){
-        if(motion.Elapsed.TotalMilliseconds>=(effect==Transition.Tear?880:TurnDuration))FinishEffect();
+        if(motion.Elapsed.TotalMilliseconds>=(effect==Transition.Tear?880:effect==Transition.Flip?FlipDuration:TurnDuration))FinishEffect();
         InvalidateVisual();
     }
     void StopEffect(){
@@ -353,8 +410,19 @@ class Widget : FrameworkElement {
         Action<bool,string> check=(ok,label)=>{if(!ok)throw new Exception(label);};
         var distancePoint=new Point(390+pad,255+pad);
         check(w.Hit(distancePoint)=="page","original ticket without distance");
+        check(w.Hit(new Point(420+pad,255+pad))=="barcode","wide barcode when distance off");
+        check(w.Hit(new Point(520+pad,200+pad))=="page","no QR above barcode");
+        click(420,255);
+        check(w.print.LargeCode&&w.Page==first&&!w.animating,"ticket QR opens without turning");
+        click(110,130);
+        check(!w.print.LargeCode&&w.Page==first&&!w.animating,"ticket QR dismiss");
         w.print.Distance.Select(City.Search(City.Read(),"上海").First());
         check(w.Hit(distancePoint)=="distance","click distance");
+        check(w.Hit(new Point(520+pad,250+pad))=="barcode","narrow barcode with distance");
+        click(520,250);
+        check(w.print.LargeCode&&w.Page==first&&!w.animating,"barcode opens with distance");
+        click(390,255);
+        check(!w.print.LargeCode&&!w.animating,"dismiss QR over distance");
         w.print.Distance.Select(null);
         click(580,135);
         check(w.effect==Transition.Turn&&w.Page==first.AddDays(1),"next day");
@@ -378,6 +446,8 @@ class Widget : FrameworkElement {
         check(w.Page==first&&!model.Saved.Any(),"wrap at end");
         click(710,170);w.SyncClock(first.AddDays(1));
         check(w.Page==first&&model.Pending&&!w.animating,"midnight during turn");
+        click(512,255);click(432,100);
+        check(!w.print.LargeCode&&model.Pending&&!model.Saved.Any(),"ticket QR does not tear or collect");
         click(99,131);
         check(w.effect==Transition.Tear&&!model.Pending&&model.Shown==first.AddDays(1),"first click tears");
         Print.Save("preview/tear.png",Print.Render(Print.W,Print.H,1,dc=>w.PaintTear(dc,440)));
@@ -404,37 +474,102 @@ class Widget : FrameworkElement {
         click(790,37);click(725,144);w.FinishEffect();
         w.SyncClock(first.AddDays(7));
         check(model.Pending&&w.Page==first.AddDays(1),"midnight during browsing");
-        click(240,160);w.FinishEffect();
-        check(w.Page==new DateTime(2027,1,1)&&model.Saved.Count==2,"skip to today");
+        for(int i=1;i<7;i++){
+            var day=first.AddDays(i);
+            check(model.Pending&&w.Page==day,"each missed ticket is shown "+day);
+            click(240,160);
+            check(w.effect==Transition.Tear&&w.Page==day.AddDays(1),"one ticket per click "+day);
+            w.FinishEffect();
+            check(model.Saved.Count==i+1&&model.Saved.Contains(day),"stamp once "+day);
+            if(i==3){
+                reopened=new Book(model.Today,state);
+                check(reopened.Shown==w.Page&&reopened.Pending&&reopened.Saved.SetEquals(model.Saved),"resume mid-catch-up");
+            }
+        }
+        check(!model.Pending&&w.Page==model.Today&&!model.Saved.Contains(w.Page)&&model.Complete(first),"cross-year tears");
+        w.SwitchLayout();
+        check(model.Card&&w.DisplayW==Print.CardW&&w.DisplayH==Print.CardH&&new Book(model.Today,state).Card,"card layout saved");
+        check(w.Hit(new Point(327+pad,409+pad))!="flip","no fixed flip button");
+        click(180,405);
+        check(w.effect==Transition.Flip&&w.print.CardBack&&w.Page==model.Shown,"card reverse");
+        Print.Render(Print.CardW,Print.CardH,1,dc=>w.PaintFlip(dc,135));
+        w.FinishEffect();
+        check(w.Hit(new Point(90+pad,343+pad))=="distance","set location from card");
+        click(180,181);
+        check(w.print.CardBack&&!w.animating,"map tap stays on reverse");
+        click(281,340);
+        check(w.print.LargeCode&&model.Saved.Count==7,"zoom code without collecting");
+        click(160,120);
+        check(!w.print.LargeCode&&w.print.CardBack,"dismiss enlarged code");
+        w.Stamp(w.Page);
+        check(model.Saved.Count==8&&new Book(model.Today,state).Saved.Contains(w.Page),"one stamp shared with album");
+        foreach(int y in new[]{27,56,78}){
+            click(42,y);w.FinishEffect();
+            check(!w.print.CardBack&&w.Page==model.Shown,"reverse name returns to same day");
+            if(y!=78){click(180,405);w.FinishEffect();}
+        }
+        click(177,212);
+        check(w.effect==Transition.Turn&&w.Page==model.Shown.AddDays(1),"card next day");
+        Print.Render(Print.CardW,Print.CardH,1,dc=>w.PaintTurn(dc,240));w.FinishEffect();
+        click(180,405);w.FinishEffect();click(281,340);
+        check(w.print.LargeCode&&model.Saved.Count==8,"future code without collection");
+        w.SwitchLayout();
+        check(!model.Card&&!w.print.CardBack&&!w.print.LargeCode&&w.Page==model.Shown.AddDays(1)&&w.DisplayW==Print.W,"switch retains date");
+        w.SwitchLayout();
+        click(Print.CardCalendarX,Print.CardIconY);
+        check(w.album&&w.DisplayW==Print.W&&w.DisplayH==Print.MH,"card to album");
+        click(800,37);click(Print.CardTodayX,Print.CardIconY);w.FinishEffect();
+        check(!w.album&&w.Page==model.Shown&&model.Card,"card home");
+        w.SyncClock(model.Today.AddDays(3));
+        click(180,405);w.FinishEffect();
+        check(model.Pending&&w.print.CardBack,"name flip does not tear");
+        click(42,27);w.FinishEffect();
+        click(150,180);
+        check(w.effect==Transition.Tear&&model.Shown==model.Today.AddDays(-2)&&model.Pending,"tear one missed card");
+        Print.Render(Print.CardW,Print.CardH,1,dc=>w.PaintTear(dc,440));w.FinishEffect();
+        click(150,180);w.FinishEffect();
+        check(model.Pending&&model.Shown==model.Today.AddDays(-1)&&model.Saved.Count==9,"second missed card");
+        click(150,180);w.FinishEffect();
+        check(!model.Pending&&model.Shown==model.Today&&model.Saved.Count==10,"tear cards up to today");
         w.timer.Stop();w.win.Close();System.IO.File.Delete(state);
+    }
+    void PaintFlip(DrawingContext dc,double ms){
+        double t=Math.Min(1,ms/FlipDuration);
+        double angle=Math.PI*t*t*(3-2*t),lift=Math.Sin(angle);
+        var r=new Rect(0,0,Print.CardW,Print.CardH);
+        dc.PushTransform(new ScaleTransform(Math.Max(.009,Math.Abs(Math.Cos(angle))),1+.03*lift,r.Width/2,r.Height/2));
+        dc.DrawImage(t<.5?oldTicket:newTicket,r);
+        dc.PushOpacity(.24*lift*lift);
+        dc.DrawGeometry(Print.ColorOf(Print.Ink),null,print.PageOutline);
+        dc.Pop();dc.Pop();
     }
     void PaintTear(DrawingContext dc,double ms){
         double t=Math.Min(1,ms/880),open=Math.Min(1,t*2.5),drop=Math.Pow(Math.Max(0,(t-.21)/.79),2);
-        var r=new Rect(0,0,Print.W,Print.H);
+        var r=new Rect(0,0,print.PageWidth,print.PageHeight);
         dc.DrawImage(newTicket,r);
         if(t>=1)return;
-        dc.PushOpacity(.3*(1-t));dc.DrawGeometry(Brushes.Black,null,print.Outline());dc.Pop();
+        dc.PushOpacity(.3*(1-t));dc.DrawGeometry(Brushes.Black,null,print.PageOutline);dc.Pop();
         for(int side=0;side<2;side++){
             int dir=side==0?-1:1;
             dc.PushOpacity(Math.Min(1,Math.Max(0,(1-t)*3)));
             dc.PushTransform(new TranslateTransform(dir*(5*open+106*drop),-9*Math.Sin(t*Math.PI)+drop*(side==0?151:223)));
-            dc.PushTransform(new RotateTransform(dir*(4*open+22*drop),Print.Cut,Print.H));
+            dc.PushTransform(new RotateTransform(dir*(4*open+22*drop),print.TearX,print.PageHeight));
             dc.PushClip(halves[side]);dc.DrawImage(oldTicket,r);
             dc.Pop();dc.Pop();dc.Pop();dc.Pop();
         }
     }
     protected override void OnRender(DrawingContext dc){
         dc.PushTransform(new TranslateTransform(pad,pad));
-        int h=album?Print.MH:Print.H;
-        for(int i=1;i<=12;i++){
+        for(int i=1;effect!=Transition.Flip&&i<=12;i++){
             double a=i*.75;
-            dc.DrawRoundedRectangle(Print.ColorOf("#050D1821"),null,new Rect(-a,3-a,Print.W+2*a,h+2*a),13+a,13+a);
+            dc.DrawRoundedRectangle(Print.ColorOf("#050D1821"),null,new Rect(-a,3-a,DisplayW+2*a,DisplayH+2*a),13+a,13+a);
         }
         print.D=dc;
         if(effect==Transition.Tear)PaintTear(dc,motion.Elapsed.TotalMilliseconds);
+        else if(effect==Transition.Flip)PaintFlip(dc,motion.Elapsed.TotalMilliseconds);
         else if(animating)PaintTurn(dc,motion.Elapsed.TotalMilliseconds);
         else if(album)print.Album(month,false,b.Days[Page].Accent);
-        else print.Ticket(b.Days[Page],browsing.HasValue,!browsing.HasValue&&b.Pending);
+        else print.DailyPage(b.Days[Page],browsing.HasValue,!browsing.HasValue&&b.Pending);
         dc.Pop();
     }
     public static void Start(){
@@ -442,12 +577,16 @@ class Widget : FrameworkElement {
         using(var single=new Mutex(true,@"Local\ViewsCalendar.Desktop.v1",out first))
         using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ViewsCalendar.Show.v1")){
             if(!first){signal.Set();return;}
-            var app=new Application();
+            var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
             var w=new Window();
-            var b=new Book(DateTime.Today,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ViewsCalendar","collection.ini"));
+            app.MainWindow=w;
+            string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ViewsCalendar","collection.ini");
+            var b=new Book(DateTime.Today,state);
             var view=new Widget(b,w);
-            view.InstallTray();
             var watcher=ThreadPool.RegisterWaitForSingleObject(signal,(s,t)=>app.Dispatcher.BeginInvoke((Action)view.Restore),null,-1,false);
+            if(!File.Exists(state))view.ShowGuide();
+            else if(b.Origin=="auto")view.print.Distance.Locate();
+            view.InstallTray();
             app.Run(w);watcher.Unregister(null);
         }
     }

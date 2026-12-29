@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.IO;
@@ -8,6 +8,45 @@ using System.Windows.Media;
 using System.Globalization;
 using System.Windows.Media.Imaging;
 namespace Views {
+partial class Guide {
+    internal static void Test(DateTime day,string path){
+        var book=new Book(day,path);
+        var print=new Print(book);
+        var guide=new Guide(print);
+        if(guide.Card||print.Distance.Locating||book.Origin!="")throw new Exception("guide defaults");
+        var root=(FrameworkElement)((System.Windows.Controls.Viewbox)guide.Content).Child;
+        for(int i=0;i<5;i++){
+            if(i>0)guide.Advance();
+            root.Measure(new Size(root.Width,root.Height));
+            root.Arrange(new Rect(0,0,root.Width,root.Height));
+            root.UpdateLayout();
+            if(guide.page!=i||guide.body.DesiredSize.Height>guide.body.ActualHeight||
+                ((FrameworkElement)guide.body.Content).ActualHeight>guide.body.ActualHeight)
+                throw new Exception("guide content overflow at "+i);
+            var shot=new RenderTargetBitmap((int)root.Width,(int)root.Height,96,96,PixelFormats.Pbgra32);
+            shot.Render(root);
+            Print.Save("preview/guide-"+(i+1)+".png",shot);
+            if(i==0)guide.card.IsChecked=true;
+            if(i==1){
+                if(print.Distance.Locating||book.Origin!="")throw new Exception("guide location opt-in");
+                var search=guide.location.Children.OfType<System.Windows.Controls.TextBox>().Single();
+                search.Text="shanghai";
+                var use=guide.location.Children.OfType<System.Windows.Controls.DockPanel>().Last().Children
+                    .OfType<System.Windows.Controls.Button>().Last();
+                use.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                if(!print.Distance.Ready||print.Distance.OriginLabel!="上海")throw new Exception("guide choose city");
+            }
+        }
+        guide.ShowPage(0);
+        if(!guide.Card||guide.ticket.IsChecked==true||book.Saved.Count!=0||book.Shown!=day)
+            throw new Exception("guide back and preview");
+        book.Card=guide.Card;book.Save();guide.Close();
+        var reopened=new Book(day,path);
+        var replay=new Guide(new Print(reopened));
+        if(!replay.Card||reopened.Origin!=book.Origin)throw new Exception("guide restore");
+        replay.Close();File.Delete(path);
+    }
+}
 class Proof {
     internal const int FrameLeft=CardTurn.ExtraLeft+24, FrameTop=CardTurn.ExtraTop+24;
     internal const int FrameWidth=FrameLeft+Print.W+36, FrameHeight=FrameTop+Print.H+34;
@@ -69,6 +108,29 @@ class Proof {
             throw new Exception("Missing glyph: "+place.Name+" "+place.LocalName+" "+run.GlyphRun.GlyphTypeface.FontUri);
     }
     static void Check(bool yes,string desc){if(!yes)throw new Exception(desc);}
+    static void CheckCodes(Print p,List<Place> all){
+        var reader=new ZXing.BarcodeReaderGeneric();
+        reader.AutoRotate=true;
+        reader.Options.PossibleFormats=new[]{ZXing.BarcodeFormat.QR_CODE};
+        var unique=new HashSet<string>();
+        foreach(var place in all)
+        foreach(var r in new[]{Print.CodeBox,Print.LargeCodeBox,Print.LargeTicketCodeBox}){
+            bool ticket=r==Print.LargeTicketCodeBox;
+            p.LargeCode=r!=Print.CodeBox;
+            var bmp=Print.Render((int)r.Width,(int)r.Height,1,dc=>{
+                dc.PushTransform(new TranslateTransform(-r.X,-r.Y));
+                p.D=dc;
+                if(ticket)p.Ticket(place,false,false);else p.CardReverse(place);
+                dc.Pop();
+            });
+            var pixels=new byte[bmp.PixelWidth*bmp.PixelHeight*4];
+            bmp.CopyPixels(pixels,bmp.PixelWidth*4,0);
+            var result=reader.Decode(pixels,bmp.PixelWidth,bmp.PixelHeight,ZXing.RGBLuminanceSource.BitmapFormat.BGRA32);
+            Check(result!=null&&result.Text==CardCode.Text(place),(ticket?"ticket":"card")+" QR "+place.Key+" "+r.Width);
+            if(r==Print.CodeBox)Check(unique.Add(result.Text),"duplicate QR "+place.Key);
+        }
+        p.LargeCode=false;
+    }
     static void CheckMap(){
         var land=new Land();
         var center=new Point(513,96);
@@ -97,6 +159,9 @@ class Proof {
         string km=route.Label(first);
         Check(km.StartsWith("1,91")&&km!=route.Label(b.Days[b.First.AddDays(1)]),"distance changes with ticket");
         Print.Save("preview/distance.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(first,false,false);}));
+        p.LargeCode=true;
+        Print.Save("preview/ticket-qr.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(first,false,false);}));
+        p.LargeCode=false;
         var stored=new Book(b.First,state);
         stored.Origin=b.Origin;stored.Save();
         stored=new Book(b.First,state);
@@ -174,6 +239,7 @@ class Proof {
         CheckMap();
         string state="preview/check-"+Guid.NewGuid()+".ini";state=Path.GetFullPath(state);
         var day=new DateTime(2026,12,25);
+        Guide.Test(day,state);
         Widget.TestActions(day);
         Book b=new Book(day,state);
         Check(b.Days.Count==372&&b.Shown==day&&!b.Pending,"schedule");
@@ -181,8 +247,13 @@ class Proof {
         b.Save();b=new Book(day.AddDays(1),state);
         Check(b.Shown==day&&b.Pending&&b.Saved.Contains(day),"restart");
         b.Advance();Check(b.Shown==day.AddDays(1),"advance");
-        b.Tick(day.AddDays(7));b.Advance();
-        Check(b.Shown.Year==2027&&b.Shown.Day==1,"skip to new year");
+        b.Save();b=new Book(day.AddDays(7),state);
+        for(int i=2;i<=7;i++){
+            Check(b.Pending,"missed day on restart");
+            b.Advance();Check(b.Shown==day.AddDays(i),"advance one scheduled day");
+        }
+        b.Advance();
+        Check(!b.Pending&&b.Shown==b.Today,"stop at the new year");
         foreach(var date in b.InMonth(day))b.Collect(date);
         Check(b.Complete(day)&&!b.Complete(b.Shown),"month gate");
         File.Delete(state);
@@ -191,11 +262,50 @@ class Proof {
         if(Directory.Exists("src")&&!File.Exists("src/pass.ico"))p.WriteIcon();
         Print.Save("preview/today.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(b.Days[day],false,false);}));
         CheckDistance(b,p,state);
-        b.Tick(b.Last);b.Advance();
+        b.Tick(b.Last);
+        while(b.Pending)b.Advance();
         var all=b.Days.Values.ToList();
         CheckThemes(p,all);
+        var sample=all[4];
+        p.Distance.Select(City.Search(City.Read(),"上海").First());
+        Check(p.Distance.OriginLabel=="上海","card origin city");
+        b.Collect(sample.Date);
+        Print.Save("preview/card.png",Print.Render(Print.CardW*2+60,Print.CardH+40,1.5,dc=>{
+            p.D=dc;
+            p.Box(0,0,Print.CardW*2+60,Print.CardH+40,"#DDE5E3");
+            dc.PushTransform(new TranslateTransform(20,20));
+            p.PhotoCard(sample,false,false);
+            dc.PushTransform(new TranslateTransform(Print.CardW+20,0));
+            p.CardReverse(sample);
+            dc.Pop();dc.Pop();
+        }));
         Check(all.All(p0=>!string.IsNullOrWhiteSpace(p0.LocalName)&&!string.IsNullOrWhiteSpace(p0.EnglishName)),"local names");
         Check(all[0].LocalName=="銀山温泉"&&all[0].EnglishName=="Ginzan Onsen"&&all[155].LocalName=="Colosseo","name mapping");
+        Print.Save("preview/card-dates.png",Print.Render(Print.CardW,240,1.5,dc=>{
+            p.D=dc;
+            var start=new DateTime(2027,1,1);
+            foreach(int i in new[]{0,3,5}){
+                dc.PushClip(new RectangleGeometry(new Rect(0,0,Print.CardW,72)));
+                p.PhotoCard(b.Days[start.AddDays(i)],i==3,i==5);
+                dc.Pop();
+                dc.PushTransform(new TranslateTransform(0,80));
+            }
+            dc.Pop();dc.Pop();dc.Pop();
+        }));
+        var cardSamples=new[]{all[0],all[2],all.First(v=>v.Typography=="thai"),
+            all.First(v=>v.Typography=="tibetan"),all.First(v=>v.Typography=="cyrillic"),
+            all.OrderByDescending(v=>v.LocalName.Length).First()};
+        Print.Save("preview/card-names.png",Print.Render(720,120*cardSamples.Length,1.5,dc=>{
+            p.D=dc;p.Box(0,0,720,120*cardSamples.Length,Print.Paper);
+            foreach(var v in cardSamples){
+                dc.PushTransform(new TranslateTransform(0,-345));
+                Lettering.CardNames(dc,v,false);dc.Pop();
+                dc.PushTransform(new TranslateTransform(360,10));
+                Lettering.CardNames(dc,v,true);dc.Pop();
+                dc.PushTransform(new TranslateTransform(0,120));
+            }
+            foreach(var v in cardSamples)dc.Pop();
+        }));
         for(int i=0;i<all.Count;i++){
             var v=all[i];Check(v.Date==day.AddDays(i)&&Math.Abs(v.Lat)<=90&&Math.Abs(v.Lon)<=180,"sequence");
             Check(p.Gallery.Art(v).PixelWidth>=160,"art "+i);b.Collect(v.Date);
@@ -204,7 +314,15 @@ class Proof {
             using(var dc=visual.RenderOpen()){p.D=dc;p.Ticket(v,false,false);}
             VerifyText(visual.Drawing,v);
             Check(new Rect(200,47,359,129).Contains(p.LetteringBounds),"title bounds "+v.Name+" "+p.LetteringBounds);
+            using(var dc=visual.RenderOpen())Lettering.CardNames(dc,v,false);
+            Check(new Rect(18,381,324,47).Contains(visual.Drawing.Bounds),"card local name "+v.Name+" "+visual.Drawing.Bounds);
+            using(var dc=visual.RenderOpen())Lettering.CardNames(dc,v,true);
+            Check(new Rect(18,9,324,81).Contains(visual.Drawing.Bounds),"card translations "+v.Name+" "+visual.Drawing.Bounds);
+            using(var dc=visual.RenderOpen()){p.D=dc;p.PhotoCard(v,true,false);p.CardReverse(v);}
+            VerifyText(visual.Drawing,v);
+            Check(new Rect(-1,-1,Print.CardW+2,Print.CardH+2).Contains(visual.Drawing.Bounds),"card bounds "+v.Name);
         }
+        CheckCodes(p,all);
         p.Distance.Select(null);
         var jan=new DateTime(2027,1,1);
         CheckFooter(p,jan);
@@ -234,9 +352,10 @@ class Proof {
             }));
         }
         b.Tick(b.Last.AddDays(1));Check(!b.Pending,"end of schedule");
-        File.WriteAllText("preview/result.txt","OK - 372 days, Arctic and Pacific land/sea fills, date line, polar cap, 12 monthly decorations, seven continents, progress hover, seven scenery colors, distances, city search, location settings, images, multilingual titles and glyph checks, collection, restart, cross-year, month export, continuous page turns, return to today, midnight tear, month clicks, end of schedule "+DateTime.Now);
+        File.WriteAllText("preview/result.txt","OK - 372 days, barcode clicks and matching QR codes decoded from ticket popups and both card sizes, card faces, layout switching, stamps, Arctic and Pacific land/sea fills, date line, polar cap, 12 monthly decorations, seven continents, progress hover, seven scenery colors, distances, city search, location settings, images, multilingual titles and glyph checks, collection, restart, cross-year, month export, continuous page turns, return to today, midnight tear, month clicks, end of schedule "+DateTime.Now);
     }
     [STAThread] static void Main(string[] args){
+        AppDomain.CurrentDomain.AssemblyResolve+=CardCode.Resolve;
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         Directory.SetCurrentDirectory(Book.Root);
         bool check=args.Contains("--check");
