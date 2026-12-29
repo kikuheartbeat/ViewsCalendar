@@ -22,7 +22,9 @@ class Widget : FrameworkElement {
     DateTime? browsing;
     DateTime Page {get{return browsing??b.Shown;}}
     bool album,fromAlbum;
-    Point? pressed;
+    Point pressPoint,pressWindow;
+    string pressedAction;
+    bool dragging;
     enum Transition {None,Turn,Reverse,Tear,Flip}
     Transition effect;
     bool animating {get{return effect!=Transition.None;}}
@@ -33,6 +35,8 @@ class Widget : FrameworkElement {
     CardTurn cardTurn;
     Geometry[] halves;
     Tray.NotifyIcon tray;
+    readonly StartupLink startup=new StartupLink(Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+        System.Reflection.Assembly.GetExecutingAssembly().Location);
     LocationDialog locationDialog;
     Guide guide;
     const int pad=16;
@@ -47,7 +51,7 @@ class Widget : FrameworkElement {
         Fit();
         win.KeyDown+=(s,e)=>{
             SyncClock(DateTime.Now);
-            if(pressed.HasValue&&e.Key==Key.Escape){CancelPress();return;}
+            if(pressedAction!=null&&e.Key==Key.Escape){CancelPress();return;}
             if(e.Key==Key.Escape){
                 if(!animating){if(print.LargeCode)DoAction("qr");else if(print.CardBack)Flip();else if(album||browsing.HasValue)Back();else win.Hide();}
             }else if(e.Key==Key.M)OpenAlbum();
@@ -79,6 +83,12 @@ class Widget : FrameworkElement {
         menu.Items.Add("打开月历",null,(s,e)=>{Restore();if(!animating&&guide==null&&locationDialog==null)OpenAlbum();});
         menu.Items.Add("我的位置…",null,(s,e)=>{Restore();if(guide==null)EditLocation();});
         menu.Items.Add(Guide.MenuTitle,null,(s,e)=>{Restore();if(locationDialog==null)ShowGuide();});
+        var auto=new Tray.ToolStripMenuItem("开机自启动");
+        var enable=new Tray.ToolStripMenuItem("开启",null,(s,e)=>SetStartup(true));
+        var disable=new Tray.ToolStripMenuItem("关闭",null,(s,e)=>SetStartup(false));
+        auto.DropDownItems.Add(enable);auto.DropDownItems.Add(disable);
+        auto.DropDownOpening+=(s,e)=>{bool? active=StartupStatus();enable.Checked=active==true;disable.Checked=active==false;};
+        menu.Items.Add(auto);
         menu.Items.Add("退出",null,(s,e)=>win.Close());
         tray.ContextMenuStrip=menu;
         tray.MouseClick+=(s,e)=>{if(e.Button==Tray.MouseButtons.Left)Restore();};
@@ -91,6 +101,14 @@ class Widget : FrameworkElement {
     void Persist(){
         try{b.Save();}catch(Exception ex){MessageBox.Show("暂时无法保存收藏和位置。\n"+ex.Message,win.Title);}
     }
+    bool? StartupStatus(){
+        try{return startup.Enabled;}
+        catch(Exception){return null;}
+    }
+    void SetStartup(bool enabled){
+        try{startup.Set(enabled);}
+        catch(Exception ex){MessageBox.Show("无法更改开机自启动设置。\n"+ex.Message,win.Title,MessageBoxButton.OK,MessageBoxImage.Warning);}
+    }
     int DisplayW {get{return album?Print.W:print.PageWidth;}}
     int DisplayH {get{return album?Print.MH:print.PageHeight;}}
     void SwitchLayout(){
@@ -98,9 +116,9 @@ class Widget : FrameworkElement {
         b.Card=!b.Card;
         print.CardBack=false;album=false;
         halves=CutEdges();
-        Fit();Persist();
+        Fit(true);Persist();
     }
-    void Fit(){
+    void Fit(bool reveal=false){
         CancelPress();
         Width=DisplayW+2*pad;Height=DisplayH+2*pad;
         Rect area=SystemParameters.WorkArea;
@@ -108,17 +126,28 @@ class Widget : FrameworkElement {
         double visibleWidth=Width*scale,visibleHeight=Height*scale;
         double x=Double.IsNaN(b.X)?area.Right-visibleWidth-24:b.X;
         double y=Double.IsNaN(b.Y)?area.Y+28:b.Y;
-        // Respect secondary monitors while keeping at least part of the title area accessible.
+        // A drop may leave part of the paper off screen. Keep a grip within reach.
         var bounds=new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,SystemParameters.VirtualScreenWidth,SystemParameters.VirtualScreenHeight);
-        if(x+visibleWidth<bounds.Left+65||x>bounds.Right-65||y<bounds.Top-10||y>bounds.Bottom-62){x=area.Right-visibleWidth-12;y=area.Y+12;}
-        if(area.Contains(new Point(x+35,y+40))){x=Math.Max(area.Left,Math.Min(x,area.Right-visibleWidth));y=Math.Max(area.Top,Math.Min(y,area.Bottom-visibleHeight));}
-        // Keep the visible ticket as the reference for zoom, dragging and saved
-        // position. Transparent space above it is only for the rotating ticket.
-        leftMargin=album?0:Math.Max(0,Math.Min(x-bounds.Left,(b.Card?150:CardTurn.ExtraLeft)*scale));
-        topMargin=album?0:Math.Max(0,Math.Min(y-bounds.Top,(b.Card?225:CardTurn.ExtraTop)*scale));
+        if(!bounds.IntersectsWith(new Rect(x,y,visibleWidth,visibleHeight))){
+            x=area.Right-visibleWidth-12;y=area.Top+12;
+        }
+        if(reveal&&area.Contains(new Point(x+35,y+40))){
+            x=Math.Max(area.Left,Math.Min(x,area.Right-visibleWidth));
+            y=Math.Max(area.Top,Math.Min(y,area.Bottom-visibleHeight));
+        }
+        x=Math.Max(bounds.Left+64-visibleWidth,Math.Min(x,bounds.Right-64));
+        y=Math.Max(bounds.Top+64-visibleHeight,Math.Min(y,bounds.Bottom-64));
+        // Windows caps the native window size. Trim only animation space so the
+        // Viewbox never scales the paper down or shifts it when the drag ends.
+        double spareX=Math.Max(0,SystemParameters.PrimaryScreenWidth-visibleWidth);
+        double spareY=Math.Max(0,SystemParameters.PrimaryScreenHeight-visibleHeight);
+        double right=album?0:Math.Min(spareX,(b.Card?88:CardTurn.ExtraRight)*scale);
+        double bottom=album?0:Math.Min(spareY,CardTurn.ExtraBottom*scale);
+        leftMargin=album?0:Math.Min(spareX-right,Math.Max(0,Math.Min(x-bounds.Left,(b.Card?150:CardTurn.ExtraLeft)*scale)));
+        topMargin=album?0:Math.Min(spareY-bottom,Math.Max(0,Math.Min(y-bounds.Top,(b.Card?225:CardTurn.ExtraTop)*scale)));
         Canvas.SetLeft(this,leftMargin/scale);Canvas.SetTop(this,topMargin/scale);
-        surface.Width=Width+leftMargin/scale+(album?0:b.Card?88:CardTurn.ExtraRight);
-        surface.Height=Height+topMargin/scale+(album?0:CardTurn.ExtraBottom);
+        surface.Width=Width+(leftMargin+right)/scale;
+        surface.Height=Height+(topMargin+bottom)/scale;
         win.Width=surface.Width*scale;win.Height=surface.Height*scale;
         win.Left=x-leftMargin;win.Top=y-topMargin;
         ResetHover();InvalidateVisual();
@@ -143,7 +172,7 @@ class Widget : FrameworkElement {
         if(effect==Transition.Tear)return;
         StopEffect();
         if(!album)month=Book.Month(Page);
-        print.CardBack=false;album=true;Fit();
+        print.CardBack=false;album=true;Fit(true);
     }
     void Back(){
         if(album){album=false;Fit();}
@@ -212,8 +241,16 @@ class Widget : FrameworkElement {
         add(Guide.MenuTitle,ShowGuide);
         menu.Items.Add(new Separator());
         add(b.Pin?"取消置顶":"窗口置顶",()=>{win.Topmost=b.Pin=!b.Pin;Persist();});
+        var auto=new MenuItem{Header="开机自启动"};
+        var enable=new MenuItem{Header="开启"};
+        var disable=new MenuItem{Header="关闭"};
+        enable.Click+=(s,e)=>SetStartup(true);
+        disable.Click+=(s,e)=>SetStartup(false);
+        auto.Items.Add(enable);auto.Items.Add(disable);
+        auto.SubmenuOpened+=(s,e)=>{bool? active=StartupStatus();enable.IsChecked=active==true;disable.IsChecked=active==false;};
+        menu.Items.Add(auto);
         foreach(double z in new[]{.7,.85,1,1.15,1.3}){
-            double size=z;add((Math.Abs(b.Zoom-z)<.01?"✓  ":"    ")+(int)Math.Round(z*100)+"%",()=>{b.Zoom=size;Fit();Persist();});
+            double size=z;add((Math.Abs(b.Zoom-z)<.01?"✓  ":"    ")+(int)Math.Round(z*100)+"%",()=>{b.Zoom=size;Fit(true);Persist();});
         }
         menu.Items.Add(new Separator());
         add("隐藏到托盘    Esc",()=>win.Hide());add("退出日历",()=>win.Close());
@@ -249,19 +286,50 @@ class Widget : FrameworkElement {
         return "";
     }
     void ResetHover(){print.Hover="";Cursor=Cursors.Arrow;ToolTip=null;}
+    Point ScreenPoint(MouseEventArgs e){
+        // Window positions use desktop DIPs, independent of the ticket's Viewbox zoom.
+        var fromPixels=PresentationSource.FromVisual(win).CompositionTarget.TransformFromDevice;
+        return fromPixels.Transform(win.PointToScreen(e.GetPosition(win)));
+    }
+    void BeginPress(string action,Point screen){
+        pressedAction=action;pressPoint=screen;
+        pressWindow=new Point(win.Left,win.Top);
+    }
+    void MovePress(Point screen){
+        var delta=screen-pressPoint;
+        if(!dragging){
+            if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance&&
+               Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            dragging=true;ResetHover();Cursor=Cursors.SizeAll;
+        }
+        // DragMove constrains the invisible animation canvas at the desktop edge.
+        // Let that canvas move off screen and refit it only after release.
+        win.Left=pressWindow.X+delta.X;
+        win.Top=pressWindow.Y+delta.Y;
+    }
+    void EndPress(Point screen,string action){
+        MovePress(screen);
+        bool moved=dragging,click=action==pressedAction;
+        dragging=false;
+        CancelPress();
+        if(moved){
+            b.X=win.Left+leftMargin;b.Y=win.Top+topMargin;
+            Fit();Persist();
+        }else if(click)DoAction(action);
+    }
     void CancelPress(){
-        pressed=null;
+        pressedAction=null;
+        if(dragging){
+            dragging=false;
+            win.Left=pressWindow.X;win.Top=pressWindow.Y;
+            ResetHover();
+        }
         if(IsMouseCaptured)ReleaseMouseCapture();
     }
     protected override void OnMouseMove(MouseEventArgs e){
         var pt=e.GetPosition(this);
-        if(pressed.HasValue&&e.LeftButton==MouseButtonState.Pressed){
-            var delta=pt-pressed.Value;
-            if(Math.Abs(delta.X)>=SystemParameters.MinimumHorizontalDragDistance||
-               Math.Abs(delta.Y)>=SystemParameters.MinimumVerticalDragDistance){
-                pressed=null;ReleaseMouseCapture();
-                win.DragMove();b.X=win.Left+leftMargin;b.Y=win.Top+topMargin;Fit();Persist();
-            }
+        if(pressedAction!=null){
+            if(e.LeftButton==MouseButtonState.Pressed)MovePress(ScreenPoint(e));
             return;
         }
         if(animating)return;
@@ -288,19 +356,11 @@ class Widget : FrameworkElement {
         if(effect==Transition.Tear||effect==Transition.Flip)return;
         SyncClock(DateTime.Now);
         Focus();
-        Point pt=e.GetPosition(this);
-        string action=Hit(pt);
-        if(action=="barcode"||action=="qr"||action=="flip"||action=="back"||action=="page"||action==""||action=="progress"){
-            if(CaptureMouse())pressed=pt;
-        }else DoAction(action);
+        if(CaptureMouse())BeginPress(Hit(e.GetPosition(this)),ScreenPoint(e));
     }
-    protected override void OnLostMouseCapture(MouseEventArgs e){pressed=null;}
+    protected override void OnLostMouseCapture(MouseEventArgs e){CancelPress();}
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e){
-        if(!pressed.HasValue)return;
-        Point start=pressed.Value,end=e.GetPosition(this);
-        CancelPress();
-        string action=Hit(start);
-        if((action=="page"||action=="flip"||action=="qr"||action=="barcode")&&Hit(end)==action)DoAction(action);
+        if(pressedAction!=null)EndPress(ScreenPoint(e),Hit(e.GetPosition(this)));
     }
     void DoAction(string action){
         if(action.StartsWith("day")){
@@ -408,6 +468,45 @@ class Widget : FrameworkElement {
         var w=new Widget(model,new Window());
         Action<int,int> click=(x,y)=>w.DoAction(w.Hit(new Point(x+pad,y+pad)));
         Action<bool,string> check=(ok,label)=>{if(!ok)throw new Exception(label);};
+        var area=SystemParameters.WorkArea;
+        model.X=area.Right-180;model.Y=area.Bottom-160;
+        w.Fit();
+        check(Math.Abs(w.win.Left+w.leftMargin-model.X)<.01&&Math.Abs(w.win.Top+w.topMargin-model.Y)<.01,
+            "partially visible ticket snapped back after drop");
+        foreach(bool card in new[]{false,true}){
+            model.Card=card;
+            foreach(double zoom in new[]{.7,.85,1,1.15,1.3}){
+                model.Zoom=zoom;
+                model.X=area.Left+50;model.Y=area.Top+area.Height*.6;
+                w.Fit();
+                check(w.win.Height<=SystemParameters.PrimaryScreenHeight+.01&&w.win.Width<=SystemParameters.PrimaryScreenWidth+.01,
+                    "animation margins fit the native window");
+                double top=area.Top+3;
+                var start=new Point(model.X+90,model.Y+70);
+                var end=new Point(start.X+30,top+70);
+                w.BeginPress("page",start);
+                w.MovePress(end);
+                check(Math.Abs(w.win.Top+w.topMargin-top)<.01,"drag past transparent top margin");
+                w.EndPress(end,"page");
+                check(!w.animating&&Math.Abs(w.win.Top+w.topMargin-top)<.01&&Math.Abs(w.win.Left+w.leftMargin-end.X+90)<.01,
+                    "release at top without turning or jumping");
+                var saved=new Book(first,state);
+                check(Math.Abs(saved.Y-top)<.01&&Math.Abs(saved.X-area.Left-80)<.01,"restart at drop location");
+                w.BeginPress("month",end);
+                w.MovePress(start);
+                w.CancelPress();
+                check(!w.album&&Math.Abs(w.win.Top+w.topMargin-top)<.01,"cancel drag over calendar icon");
+            }
+        }
+        model.Card=false;model.Zoom=1;model.X=model.Y=double.NaN;w.Fit();
+        w.OpenAlbum();
+        w.BeginPress("day24",new Point(250,350));
+        w.EndPress(new Point(250,150),"day24");
+        check(w.album&&!model.Saved.Any(),"drag over date does not collect");
+        w.BeginPress("return",new Point(250,150));
+        w.EndPress(new Point(250,150),"return");
+        check(!w.album,"click without dragging still works");
+        model.X=model.Y=double.NaN;w.Fit();w.Persist();
         var distancePoint=new Point(390+pad,255+pad);
         check(w.Hit(distancePoint)=="page","original ticket without distance");
         check(w.Hit(new Point(420+pad,255+pad))=="barcode","wide barcode when distance off");

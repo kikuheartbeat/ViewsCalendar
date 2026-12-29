@@ -8,7 +8,7 @@ $refs = 'WindowsBase','PresentationCore','PresentationFramework','System.Xaml','
     "/reference:$path"
 }
 $files = Get-ChildItem -LiteralPath src -Filter '*.cs' | ForEach-Object FullName
-$refs += '/reference:src/lib/zxing.dll','/resource:src/lib/zxing.dll,zxing.dll','/resource:src/lib/Apache-2.0.txt,ZXing.LICENSE'
+$refs += '/reference:Microsoft.CSharp.dll','/reference:src/lib/zxing.dll','/resource:src/lib/zxing.dll,zxing.dll','/resource:src/lib/Apache-2.0.txt,ZXing.LICENSE'
 if (Test-Path -LiteralPath 'src/pass.ico') { $refs += '/win32icon:src/pass.ico' }
 & "$fx\csc.exe" /nologo /codepage:65001 /target:winexe /optimize+ /platform:x64 "/out:$OutputFile" /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll @refs @files
 if ($LASTEXITCODE) { throw 'Build failed' }

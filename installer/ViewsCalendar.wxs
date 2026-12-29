@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="每日风景日历" Manufacturer="kikuheartbeat" Language="2052"
+           Codepage="936" Version="$(var.Version)" UpgradeCode="CC7DBAF7-D2D2-48AA-883C-A5D805A46111">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" SummaryCodepage="936" />
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的每日风景日历。" Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
+    <Icon Id="pass.ico" SourceFile="src\pass.ico" />
+    <Property Id="ARPPRODUCTICON" Value="pass.ico" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <UI>
+      <UIRef Id="WixUI_InstallDir" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="5">NOT Installed</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="5">1</Publish>
+    </UI>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLDIR" Name="ViewsCalendarApp">
+          <Directory Id="ArtDir" Name="art" />
+          <Directory Id="DataDir" Name="data">
+            <Directory Id="FontsDir" Name="fonts" />
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="StartupFolder" />
+    </Directory>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="3C5BA733-7A27-4EA7-B7C7-212B61AA0699">
+        <Shortcut Id="StartCalendar" Name="每日风景日历" Target="[INSTALLDIR]ViewsCalendar.exe"
+                  WorkingDirectory="INSTALLDIR" Icon="pass.ico" />
+        <RegistryValue Root="HKCU" Key="Software\ViewsCalendar\Installer" Name="StartMenu"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFile Id="RemoveStartup" Directory="StartupFolder" Name="ViewsCalendar.lnk" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Calendar" Title="每日风景日历" Level="1">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+  </Product>
+</Wix>

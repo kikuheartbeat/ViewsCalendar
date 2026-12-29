@@ -225,8 +225,13 @@ partial class Print {
             bool open=has&&date<=B.Shown&&date<=B.Today;
             if(!export&&Hover=="day"+i&&has)Box(x+1,y+1,112,height-2,"#ECEDE6",4);
             string dayAccent=has?B.Days[date].Accent:accent;
-            if(date==B.Today&&!export)Dot(x+15,y+15,11,dayAccent);
-            T((i+1).ToString(),x+15,y+15,14,date==B.Today&&!export?Paper:!has?"#C5C5BC":k%7>=5?dayAccent:Ink,Mono,true,.5);
+            bool weekend=k%7>=5,today=date==B.Today&&!export;
+            if(today){
+                if(weekend)Dot(x+15,y+15,11,null,accent,1.5);
+                else Dot(x+15,y+15,11,dayAccent);
+            }
+            string numberColor=weekend?accent:today?Paper:!has?"#C5C5BC":Ink;
+            T((i+1).ToString(),x+15,y+15,14,numberColor,Mono,true,.5);
             if(stamped){
                 double size=Math.Min(78,height-22);
                 Image(B.Days[date],x+59-size/2,y+3,size);

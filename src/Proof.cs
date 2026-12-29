@@ -108,6 +108,47 @@ class Proof {
             throw new Exception("Missing glyph: "+place.Name+" "+place.LocalName+" "+run.GlyphRun.GlyphTypeface.FontUri);
     }
     static void Check(bool yes,string desc){if(!yes)throw new Exception(desc);}
+    static void CheckStartup(){
+        string folder=Path.Combine(Book.Root,"preview","启动 测试 "+Guid.NewGuid());
+        var link=new StartupLink(folder,System.Reflection.Assembly.GetExecutingAssembly().Location);
+        try{
+            Check(!link.Enabled&&!Directory.Exists(folder),"startup off by default");
+            link.Set(true);
+            Check(link.Enabled,"startup shortcut target");
+            link.Set(true);
+            Check(Directory.GetFiles(folder).Length==1,"no duplicate startup entries");
+            link.Set(false);
+            Check(!link.Enabled&&Directory.GetFiles(folder).Length==0,"disable startup");
+        }finally{
+            if(Directory.Exists(folder)){link.Set(false);Directory.Delete(folder);}
+        }
+    }
+    static IEnumerable<GlyphRunDrawing> TextRuns(Drawing drawing){
+        var run=drawing as GlyphRunDrawing;
+        if(run!=null)yield return run;
+        var group=drawing as DrawingGroup;
+        if(group!=null)foreach(var child in group.Children)
+            foreach(var item in TextRuns(child))yield return item;
+    }
+    static void CheckWeekendColors(){
+        var jan=new DateTime(2027,1,1);
+        var p=new Print(new Book(jan.AddDays(1),null)); // Saturday is today.
+        foreach(bool export in new[]{false,true}){
+            string accent=export?"#426B9E":"#B45448";
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen()){p.D=dc;p.Album(jan,export,accent);}
+            var runs=TextRuns(visual.Drawing).ToArray();
+            for(int column=5;column<=6;column++){
+                var header=runs.First(r=>r.Bounds.Contains(new Point(93+column*114,91)));
+                Check(header.ForegroundBrush==Print.ColorOf(accent),"weekend header");
+                for(int row=0;row<5;row++){
+                    var center=new Point(51+column*114,127+row*94);
+                    var number=runs.First(r=>r.Bounds.Contains(center));
+                    Check(number.ForegroundBrush==header.ForegroundBrush,"weekend date matches header");
+                }
+            }
+        }
+    }
     static void CheckCodes(Print p,List<Place> all){
         var reader=new ZXing.BarcodeReaderGeneric();
         reader.AutoRotate=true;
@@ -236,6 +277,8 @@ class Proof {
     }
     public static void Run(){
         Directory.CreateDirectory("preview");
+        CheckStartup();
+        CheckWeekendColors();
         CheckMap();
         string state="preview/check-"+Guid.NewGuid()+".ini";state=Path.GetFullPath(state);
         var day=new DateTime(2026,12,25);
