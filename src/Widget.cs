@@ -43,7 +43,7 @@ class Widget : FrameworkElement {
     public Widget(Book book,Window window){
         win=window;b=book;print=new Print(b);month=Book.Month(b.Shown);halves=CutEdges();
         Focusable=true;RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
-        win.Title="每日风景日历 · Daily Pass";win.WindowStyle=WindowStyle.None;win.AllowsTransparency=true;
+        win.Title=Edition.Title+" · Daily Pass";win.WindowStyle=WindowStyle.None;win.AllowsTransparency=true;
         win.Background=Brushes.Transparent;win.ResizeMode=ResizeMode.NoResize;
         win.ShowInTaskbar=false;win.Topmost=b.Pin;win.WindowStartupLocation=WindowStartupLocation.Manual;
         surface.Children.Add(this);
@@ -77,7 +77,7 @@ class Widget : FrameworkElement {
     }
     public void InstallTray(){
         var icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
-        tray=new Tray.NotifyIcon{Text="每日风景日历",Icon=icon,Visible=true};
+        tray=new Tray.NotifyIcon{Text=Edition.Title,Icon=icon,Visible=true};
         var menu=new Tray.ContextMenuStrip();
         menu.Items.Add("显示日历",null,(s,e)=>Restore());
         menu.Items.Add("打开月历",null,(s,e)=>{Restore();if(!animating&&guide==null&&locationDialog==null)OpenAlbum();});
@@ -201,7 +201,7 @@ class Widget : FrameworkElement {
     }
     void Export(){
         if(!b.Complete(month))return;
-        var dialog=new Microsoft.Win32.SaveFileDialog{Filter="PNG 图片|*.png",FileName="风景月历-"+month.ToString("yyyy-MM")+".png"};
+        var dialog=new Microsoft.Win32.SaveFileDialog{Filter="PNG 图片|*.png",FileName=Edition.ExportPrefix+month.ToString("yyyy-MM")+".png"};
         if(dialog.ShowDialog(win)==true){
             try{print.Export(dialog.FileName,month,b.Days[Page].Accent);}
             catch(Exception ex){MessageBox.Show("导出失败，"+ex.Message);}
@@ -673,13 +673,13 @@ class Widget : FrameworkElement {
     }
     public static void Start(){
         bool first;
-        using(var single=new Mutex(true,@"Local\ViewsCalendar.Desktop.v1",out first))
-        using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ViewsCalendar.Show.v1")){
+        using(var single=new Mutex(true,@"Local\"+Edition.Id+".Desktop.v1",out first))
+        using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\"+Edition.Id+".Show.v1")){
             if(!first){signal.Set();return;}
             var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
             var w=new Window();
             app.MainWindow=w;
-            string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ViewsCalendar","collection.ini");
+            string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Edition.Id,"collection.ini");
             var b=new Book(DateTime.Today,state);
             var view=new Widget(b,w);
             var watcher=ThreadPool.RegisterWaitForSingleObject(signal,(s,t)=>app.Dispatcher.BeginInvoke((Action)view.Restore),null,-1,false);

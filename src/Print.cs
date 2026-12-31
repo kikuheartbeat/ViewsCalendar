@@ -84,8 +84,13 @@ partial class Print {
         return outline;
     }
     const string MapCoast="#A7B7B5",MapGrid="#C6D1CE",MapAxis="#97AFAA";
-    void DrawLand(Geometry land){
+    void DrawLand(Geometry land,Geometry borders){
         D.DrawGeometry(ColorOf("#DFE5E0"),Stroke(MapCoast,.95),land);
+        if(borders!=null){
+            D.PushClip(land);
+            D.DrawGeometry(null,Stroke("#9BAEAD",.82),borders);
+            D.Pop();
+        }
     }
     void MapMarker(Point pt,string accent){
         D.PushOpacity(.52);Dot(pt.X,pt.Y,11,null,accent,1);D.Pop();
@@ -93,18 +98,25 @@ partial class Print {
     }
     Place cached;
     StreamGeometry map;
+    Geometry mapBorders=null;
     void BackMap(Place p){
         Point pt=new Point(513,96);
         double unit=p.Country=="日本"?16:9;
         if(p.Country=="法罗群岛")unit=125;
-        if(p!=cached){map=earth.Map(p,pt,unit);cached=p;}
+        if(p!=cached){
+            map=earth.Map(p,pt,unit);
+#if CHINA
+            mapBorders=Land.Provinces(p,pt,unit);
+#endif
+            cached=p;
+        }
         D.PushClip(new RectangleGeometry(new Rect(183,0,397,226)));
         var fade=new LinearGradientBrush(Colors.Transparent,Colors.Black,new Point(0,0),new Point(1,0));
         fade.GradientStops.Add(new GradientStop(Color.FromArgb(60,0,0,0),.46));
         // Use absolute positions so even very large continental outlines fade locally.
         fade.MappingMode=BrushMappingMode.Absolute;fade.StartPoint=new Point(178,0);fade.EndPoint=new Point(558,0);
         D.PushOpacityMask(fade);
-        DrawLand(map);
+        DrawLand(map,mapBorders);
         double dx=unit*Math.Cos(p.Lat*Math.PI/180);
         int step=1;while(step*dx<39)step++;
         for(double x=pt.X-step*dx*10;x<W;x+=step*dx)L(x,0,x,226,MapGrid,.75);

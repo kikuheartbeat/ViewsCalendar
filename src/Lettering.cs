@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -114,7 +114,7 @@ class Lettering {
         var title=style.Line(p.LocalName,style.Size*.62,color);
         if(reverse){
             CardLine(dc,title,new Rect(22,13,245,28),false);
-            CardLine(dc,Han.Line(p.Name,16,color),new Rect(22,48,316,17),false);
+            CardLine(dc,Han.Line(p.Subtitle,16,color),new Rect(22,48,316,17),false);
             CardLine(dc,English.Line(p.EnglishName,15,hover?p.Accent:Print.Gray),new Rect(22,70,316,16),false);
         }else if(style.Line(p.LocalName,17,Print.Ink).Width>316){
             var lines=Split(style,p.LocalName);
@@ -134,7 +134,7 @@ class Lettering {
     static void Compose(DrawingContext dc,Place p){
         Style style=Styles[p.Typography];
         var lines=Split(style,p.LocalName);
-        var chinese=Han.Line(p.Name,14,Print.Gray);
+        var chinese=Han.Line(p.Subtitle,14,Print.Gray);
         var latin=English.Line(p.EnglishName,14,Print.Gray);
         bool stacked=chinese.Width+latin.Width+25>CaptionWidth;
         double center=stacked?89:94;

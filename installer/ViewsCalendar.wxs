@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="每日风景日历" Manufacturer="kikuheartbeat" Language="2052"
-           Codepage="936" Version="$(var.Version)" UpgradeCode="CC7DBAF7-D2D2-48AA-883C-A5D805A46111">
+  <?if $(var.ProductId) = ViewsCalendarChina ?>
+    <?define Title = "每日风景日历 · 中国篇" ?>
+    <?define Upgrade = "CAF43C45-F4DC-4981-BBFC-A8900975CD0C" ?>
+    <?define MenuGuid = "75A4957F-FA5F-4E6E-B4F1-2FCAFD4C55E1" ?>
+  <?else?>
+    <?define Title = "每日风景日历" ?>
+    <?define Upgrade = "CC7DBAF7-D2D2-48AA-883C-A5D805A46111" ?>
+    <?define MenuGuid = "3C5BA733-7A27-4EA7-B7C7-212B61AA0699" ?>
+  <?endif?>
+  <Product Id="*" Name="$(var.Title)" Manufacturer="kikuheartbeat" Language="2052"
+           Codepage="936" Version="$(var.Version)" UpgradeCode="$(var.Upgrade)">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" SummaryCodepage="936" />
-    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的每日风景日历。" Schedule="afterInstallInitialize" />
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的$(var.Title)。" Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
     <Icon Id="pass.ico" SourceFile="src\pass.ico" />
     <Property Id="ARPPRODUCTICON" Value="pass.ico" />
@@ -15,7 +24,7 @@
     </UI>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
-        <Directory Id="INSTALLDIR" Name="ViewsCalendarApp">
+        <Directory Id="INSTALLDIR" Name="$(var.ProductId)App">
           <Directory Id="ArtDir" Name="art" />
           <Directory Id="DataDir" Name="data">
             <Directory Id="FontsDir" Name="fonts" />
@@ -26,15 +35,15 @@
       <Directory Id="StartupFolder" />
     </Directory>
     <DirectoryRef Id="ProgramMenuFolder">
-      <Component Id="StartMenu" Guid="3C5BA733-7A27-4EA7-B7C7-212B61AA0699">
-        <Shortcut Id="StartCalendar" Name="每日风景日历" Target="[INSTALLDIR]ViewsCalendar.exe"
+      <Component Id="StartMenu" Guid="$(var.MenuGuid)">
+        <Shortcut Id="StartCalendar" Name="$(var.Title)" Target="[INSTALLDIR]$(var.ProductId).exe"
                   WorkingDirectory="INSTALLDIR" Icon="pass.ico" />
-        <RegistryValue Root="HKCU" Key="Software\ViewsCalendar\Installer" Name="StartMenu"
+        <RegistryValue Root="HKCU" Key="Software\$(var.ProductId)\Installer" Name="StartMenu"
                        Type="integer" Value="1" KeyPath="yes" />
-        <RemoveFile Id="RemoveStartup" Directory="StartupFolder" Name="ViewsCalendar.lnk" On="uninstall" />
+        <RemoveFile Id="RemoveStartup" Directory="StartupFolder" Name="$(var.ProductId).lnk" On="uninstall" />
       </Component>
     </DirectoryRef>
-    <Feature Id="Calendar" Title="每日风景日历" Level="1">
+    <Feature Id="Calendar" Title="$(var.Title)" Level="1">
       <ComponentGroupRef Id="Payload" />
       <ComponentRef Id="StartMenu" />
     </Feature>

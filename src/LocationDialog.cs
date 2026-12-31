@@ -11,7 +11,7 @@ namespace Views {
 class LocationDialog : Window {
     readonly LocationPanel panel;
     public LocationDialog(Window owner,DistanceSource distance,string accent,Action onChange){
-        Title="我的位置 · 每日风景日历";Owner=owner;ShowInTaskbar=false;
+        Title="我的位置 · "+Edition.Title;Owner=owner;ShowInTaskbar=false;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         Width=460;SizeToContent=SizeToContent.Height;ResizeMode=ResizeMode.NoResize;
         Background=Print.ColorOf(Print.Paper);FontFamily=new FontFamily(Print.Sans);FontSize=14;

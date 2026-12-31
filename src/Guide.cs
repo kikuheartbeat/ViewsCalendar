@@ -33,7 +33,7 @@ partial class Guide : Window {
     }
     public Guide(Print calendar){
         print=calendar;
-        Title=MenuTitle+" · 每日风景日历";
+        Title=MenuTitle+" · "+Edition.Title;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ResizeMode=ResizeMode.NoResize;SizeToContent=SizeToContent.WidthAndHeight;
         Background=Print.ColorOf(Print.Paper);FontFamily=new FontFamily(Print.Sans);FontSize=14;
@@ -160,7 +160,7 @@ partial class Print {
     public BitmapSource GuideRoute(int page){
         return GuideImage(28,()=>{
             Plane(14,14,Place.ClassicAccent);
-            T("D A I L Y   P A S S     /     每日风景日历",36,14,12,Ink,Sans,true);
+            T("D A I L Y   P A S S     /     "+Edition.Title,36,14,12,Ink,Sans,true);
             for(int i=0;i<5;i++){
                 double x=344+45*i;
                 if(i<4)L(x+7,14,x+38,14,i<page?Place.ClassicAccent:Line,1.3);

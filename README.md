@@ -2,11 +2,18 @@
 
 一款离线运行的 Windows 桌面日历。2027 年每天一张风景票，另含 2026 年 12 月 25 日至 31 日的七张测试票。可以翻阅、撕票、收藏，也可以将集齐的月历导出为 PNG。
 
-**[下载 Windows 安装版（MSI）](https://github.com/kikuheartbeat/ViewsCalendar/releases/latest/download/ViewsCalendar-Setup-x64.msi)** · [下载免安装版（ZIP）](https://github.com/kikuheartbeat/ViewsCalendar/releases/latest/download/ViewsCalendar-win-x64.zip) · [更新记录与 SHA-256 校验文件](https://github.com/kikuheartbeat/ViewsCalendar/releases/latest) · [使用说明](使用说明.md)
+| 日历 | Windows 下载 | 说明 |
+| --- | --- | --- |
+| 中国篇 1.0.5 | **[免安装版 ZIP](https://github.com/kikuheartbeat/ViewsCalendar/releases/download/china-v1.0.5/ViewsCalendarChina-win-x64.zip)** | [快速开始](China/快速开始.txt) · [国内排期](China/国内每日风景日历.md) · [中国篇目录](China/) |
+| 国际版 1.0.1 | [安装版 MSI](https://github.com/kikuheartbeat/ViewsCalendar/releases/latest/download/ViewsCalendar-Setup-x64.msi) · [免安装版 ZIP](https://github.com/kikuheartbeat/ViewsCalendar/releases/latest/download/ViewsCalendar-win-x64.zip) | [使用说明](使用说明.md) · [更新记录与校验文件](https://github.com/kikuheartbeat/ViewsCalendar/releases/latest) |
 
 ## 下载后怎么用
 
-适用于 64 位 Windows 和 .NET Framework 4.8。两种版本任选其一，无需自行编译或安装字体。
+适用于 64 位 Windows 和 .NET Framework 4.8，无需自行编译或安装字体。两版可同时运行，收藏和设置分别保存。
+
+**中国篇**完整解压 ZIP，打开 `ViewsCalendarChina` 文件夹，双击 `ViewsCalendarChina.exe`。请保留同目录下的 `art`、`data` 和 `国内每日风景日历.md`。
+
+**国际版**可按下表选择安装方式。
 
 | 版本 | 启动方式 |
 | --- | --- |
@@ -45,15 +52,16 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/` | WPF 源码、图标、地图转换脚本和二维码依赖 |
-| `installer/` | 当前用户的 Windows 安装包构建脚本和 WiX 定义 |
-| `art/`、`data/`、`每日风景日历.md` | 插画、地名、城市、坐标、字体和排期 |
+| [`China/`](China/) | 中国篇专用源码、插画、地名、坐标、省界、排期和使用说明 |
+| `src/` | 两版共用的 WPF 源码、图标、地图转换脚本和二维码依赖，以及国际版配置 |
+| `installer/` | 两版共用的 Windows 安装包构建脚本和 WiX 定义 |
+| `art/`、`data/`、`每日风景日历.md` | 国际版插画、地名、坐标和排期，以及两版共用的城市库、地图和字体 |
 | `docs/`、`preview/` | 快速开始、插画说明和界面示例 |
 | `dist/` | 本地打包后生成的 ZIP、MSI 和校验文件 |
 
 ## 从源码编译与打包
 
-在装有 .NET Framework 4.8 的 64 位 Windows 上，进入项目根目录，用 PowerShell 运行以下命令。
+在装有 .NET Framework 4.8 的 64 位 Windows 上，进入项目根目录，用 PowerShell 运行命令。构建[中国篇](China/README.md#从源码构建)使用 `.\build.ps1 -China`，打包使用 `.\package.ps1 -China`。以下命令用于国际版。
 
 ```powershell
 .\build.ps1

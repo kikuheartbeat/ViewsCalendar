@@ -1,0 +1,37 @@
+﻿每日风景日历 · 中国篇  ·  ViewsCalendarChina
+2026 年 12 月 25 日至 31 日测试周，以及 2027 年全年 365 张风景票
+
+开始使用
+1. 安装版从开始菜单打开「每日风景日历 · 中国篇」。免安装版请完整解压 ZIP，再双击 ViewsCalendarChina.exe。
+2. 请将程序、国内每日风景日历.md、art 和 data 放在一起。
+3. 选择横版机票或拍立得。定位默认关闭，可手动选择城市，也可以暂不设置。
+
+适用于安装了 .NET Framework 4.8 的 64 位 Windows。无需安装字体。
+日历、插画、城市搜索和二维码都可离线使用。可选的 Windows 自动定位可能需要联网。
+
+常用操作
+· 点击插画翻到下一天。隔了几天再打开时，每次点击撕下并收藏一张旧票。
+· 点击拍立得上的景点名称翻面。点击机票条形码或背面二维码可放大扫码。
+· 按 M 打开月历，点击 ＋ 补贴风景，集齐当月后可以导出 PNG。
+· 按住日历拖动。右键可以切换样式、调整大小、置顶或重看「操作引导教程」。
+· 右键日历或托盘图标，在「开机自启动」中选择「开启」或「关闭」。默认关闭。
+· 按 Esc 返回或隐藏日历。单击托盘里的机票图标即可恢复，右键菜单可退出。
+
+更新和备份
+升级时请先从右键菜单退出旧版。若更换程序位置，请在新位置重新开启自启动。
+设置和收藏保存在 %LOCALAPPDATA%\ViewsCalendarChina\collection.ini。
+备份前先退出日历。自行修改过的排期或插画需要另外保留。
+
+本版按国内清单排期，与国际版独立收藏。景点坐标为近似值，插画为艺术创作，供欣赏和估算距离使用。
+项目主页
+https://github.com/kikuheartbeat/ViewsCalendar
+
+第三方组件及来源
+· ZXing.Net 0.16.11 用于本地生成二维码。Apache 2.0 许可证见 data/ZXing-Apache-2.0.txt。
+  https://github.com/micjahn/ZXing.Net
+· 字体及各自的 SIL Open Font License 见 data/fonts。
+· 城市库来自 GeoNames cities15000，经 geonamescache 3.0.2 获取，按 CC BY 4.0 使用。
+  已筛选字段、整理中文名及检索别名并添加地区标注。距离为大圆距离估算。
+  https://www.geonames.org/export/   https://creativecommons.org/licenses/by/4.0/
+· 地图数据来自 Natural Earth，经 world-atlas 2 转换，用于示意。
+  https://www.naturalearthdata.com/   https://github.com/topojson/world-atlas

@@ -184,6 +184,15 @@ class Proof {
         Check(onLand(67,179)&&onLand(67,-179),"Chukotka crosses the date line");
         Check(onLand(71.2,179.8)&&onLand(71.2,-179.8),"Wrangel Island crosses the date line");
         Check(onLand(-87,0),"Antarctic interior rendered as sea");
+#if CHINA
+        // A point on Beijing's eastern edge must follow both map projections.
+        var beijing=new Place{Lat=39.9,Lon=116.4};
+        foreach(double scale in new[]{8.0,9.0}){
+            var lines=Land.Provinces(beijing,center,scale);
+            var edge=new Point(center.X+.344*Math.Cos(39.9*Math.PI/180)*scale,center.Y-.059*scale);
+            Check(lines.IsFrozen&&lines.StrokeContains(new Pen(Brushes.Black,.5),edge),"projected province boundary");
+        }
+#endif
     }
     static void CheckDistance(Book b,Print p,string state){
         var first=b.Days[b.First];
@@ -198,7 +207,11 @@ class Proof {
         route.Select(sh);
         Check(route.Ready&&route.Label(new Place{Lat=sh.Point.Latitude,Lon=sh.Point.Longitude})=="<1 km","same origin");
         string km=route.Label(first);
+#if CHINA
+        Check(km=="948 km"&&km!=route.Label(b.Days[b.First.AddDays(1)]),"Shanghai to Zhaozhou Bridge");
+#else
         Check(km.StartsWith("1,91")&&km!=route.Label(b.Days[b.First.AddDays(1)]),"distance changes with ticket");
+#endif
         Print.Save("preview/distance.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(first,false,false);}));
         p.LargeCode=true;
         Print.Save("preview/ticket-qr.png",Print.Render(Print.W,Print.H,1.5,dc=>{p.D=dc;p.Ticket(first,false,false);}));
@@ -234,7 +247,7 @@ class Proof {
         var inland=new[]{"湖泊","河流","瀑布","湿地","运河","温泉"};
         Check(all.All(v=>(v.Kind=="海洋")==(v.Accent=="#398D92")),"coastal teal");
         Check(all.All(v=>inland.Contains(v.Kind)==(v.Accent=="#426B9E")),"inland blue");
-        var samples=new[]{"山","湖泊","海洋","草原","极光","城镇","建筑"}
+        var samples=new[]{"山","湖泊","海洋","草原",all.Any(v=>v.Kind=="极光")?"极光":"冰雪景观","城镇","建筑"}
             .Select(kind=>all.First(v=>v.Kind==kind)).ToList();
         const int gap=12;
         Print.Save("preview/themes.png",Print.Render(Print.W,(Print.H+gap)*samples.Count-gap,1,dc=>{
@@ -248,7 +261,15 @@ class Proof {
     }
     static void CheckFooter(Print p,DateTime jan){
         DateTime test=jan.AddMonths(-1);
-        Check(MonthArt.IsTest(test)&&!MonthArt.IsTest(jan.AddMonths(11)),"separate test and Christmas");
+        Check(MonthArt.IsTest(test)&&!MonthArt.IsTest(jan.AddMonths(11)),"separate test and regular December");
+#if CHINA
+        for(int i=-1;i<12;i++){
+            var icon=new DrawingVisual();
+            using(var dc=icon.RenderOpen())MonthArt.Draw(dc,jan.AddMonths(i));
+            var rect=icon.Drawing.Bounds;
+            Check(!rect.IsEmpty&&new Rect(32,586,120,68).Contains(rect),"China footer art "+i+" "+rect);
+        }
+#endif
         Check(p.Progress(test,3,7,false)=="测试周   /   已收集  3  /  7","test progress");
         p.Hover="progress";
         Check(p.Progress(jan,1,31,false).Contains("＋")&&p.Progress(test,7,7,false).Contains("导出"),"progress hover");
@@ -265,15 +286,23 @@ class Proof {
             }
             p.Box(24,311,576,1,Print.Line);
             p.T("2026 年 12 月  ·  测试周",141,359,14,Print.Ink,Print.Sans,true,.5);
+#if CHINA
+            dc.PushTransform(new TranslateTransform(376,359));
+#else
             dc.PushTransform(new TranslateTransform(253,359));
+#endif
             dc.PushTransform(new ScaleTransform(1.35,1.35));
-            dc.PushTransform(new TranslateTransform(-36,-620));
+            dc.PushTransform(new TranslateTransform(-MonthArt.ArtCenter(0),-620));
             MonthArt.Draw(dc,test);dc.Pop();dc.Pop();dc.Pop();
             p.Grain(412);
         }));
         Print.Save("preview/test-month.png",Print.Render(Print.W,Print.MH,1.5,dc=>{
             p.D=dc;p.Album(test,false,p.B.Days[p.B.First].Accent);
         }));
+#if CHINA
+        p.Export("preview/2027-10.png",jan.AddMonths(9),p.B.Days[jan.AddMonths(9)].Accent);
+        p.Export("preview/2027-12.png",jan.AddMonths(11),p.B.Days[jan.AddMonths(11)].Accent);
+#endif
     }
     public static void Run(){
         Directory.CreateDirectory("preview");
@@ -309,7 +338,11 @@ class Proof {
         while(b.Pending)b.Advance();
         var all=b.Days.Values.ToList();
         CheckThemes(p,all);
+#if CHINA
+        var sample=all[7];
+#else
         var sample=all[4];
+#endif
         p.Distance.Select(City.Search(City.Read(),"上海").First());
         Check(p.Distance.OriginLabel=="上海","card origin city");
         b.Collect(sample.Date);
@@ -323,7 +356,15 @@ class Proof {
             dc.Pop();dc.Pop();
         }));
         Check(all.All(p0=>!string.IsNullOrWhiteSpace(p0.LocalName)&&!string.IsNullOrWhiteSpace(p0.EnglishName)),"local names");
+#if CHINA
+        Check(all[0].LocalName=="赵州桥"&&all[0].EnglishName=="Zhaozhou Bridge"&&all[371].Name=="深圳湾天际线","China name mapping");
+        Check(all.All(v=>v.Lat>17&&v.Lat<54&&v.Lon>73&&v.Lon<135&&v.Name==v.LocalName),"China coordinates and names");
+        Check(all.Select(v=>v.Number).Distinct().Count()==372&&all.Select(v=>v.Country).Distinct().Count()==34,"China coverage");
+        Check(all.Select(v=>new {v.Sheet,v.Row,v.Col}).Distinct().Count()==372,"distinct atlas cells");
+        Check(all.Take(7).Select(v=>v.Accent).Distinct().Count()==7,"test week colors");
+#else
         Check(all[0].LocalName=="銀山温泉"&&all[0].EnglishName=="Ginzan Onsen"&&all[155].LocalName=="Colosseo","name mapping");
+#endif
         Print.Save("preview/card-dates.png",Print.Render(Print.CardW,240,1.5,dc=>{
             p.D=dc;
             var start=new DateTime(2027,1,1);
@@ -335,8 +376,12 @@ class Proof {
             }
             dc.Pop();dc.Pop();dc.Pop();
         }));
+#if CHINA
+        var cardSamples=new[]{all[0],all[2],all[7],all[13],all.OrderByDescending(v=>v.EnglishName.Length).First(),
+#else
         var cardSamples=new[]{all[0],all[2],all.First(v=>v.Typography=="thai"),
             all.First(v=>v.Typography=="tibetan"),all.First(v=>v.Typography=="cyrillic"),
+#endif
             all.OrderByDescending(v=>v.LocalName.Length).First()};
         Print.Save("preview/card-names.png",Print.Render(720,120*cardSamples.Length,1.5,dc=>{
             p.D=dc;p.Box(0,0,720,120*cardSamples.Length,Print.Paper);
@@ -395,7 +440,7 @@ class Proof {
             }));
         }
         b.Tick(b.Last.AddDays(1));Check(!b.Pending,"end of schedule");
-        File.WriteAllText("preview/result.txt","OK - 372 days, barcode clicks and matching QR codes decoded from ticket popups and both card sizes, card faces, layout switching, stamps, Arctic and Pacific land/sea fills, date line, polar cap, 12 monthly decorations, seven continents, progress hover, seven scenery colors, distances, city search, location settings, images, multilingual titles and glyph checks, collection, restart, cross-year, month export, continuous page turns, return to today, midnight tear, month clicks, end of schedule "+DateTime.Now);
+        File.WriteAllText("preview/result.txt","OK - "+Edition.Id+", 372 days, barcode clicks and matching QR codes decoded from ticket popups and both card sizes, card faces, layout switching, stamps, Arctic and Pacific land/sea fills, date line, polar cap, 12 monthly decorations, test week, progress hover, seven scenery colors, distances, city search, location settings, images, multilingual titles and glyph checks, collection, restart, cross-year, month export, continuous page turns, return to today, midnight tear, month clicks, end of schedule "+DateTime.Now);
     }
     [STAThread] static void Main(string[] args){
         AppDomain.CurrentDomain.AssemblyResolve+=CardCode.Resolve;
@@ -405,7 +450,7 @@ class Proof {
         try{if(check)Run();else Widget.Start();}
         catch(Exception e){
             if(check)File.WriteAllText("preview/result.txt",e.ToString());
-            else MessageBox.Show(e.Message,"每日风景日历");
+            else MessageBox.Show(e.Message,Edition.Title);
             Environment.ExitCode=1;
         }
     }

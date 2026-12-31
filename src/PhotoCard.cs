@@ -73,6 +73,7 @@ partial class Print {
     }
     Place mappedCard;
     StreamGeometry cardLand;
+    Geometry cardBorders=null;
     public void CardReverse(Place p){
         D.PushClip(cardOutline);
         Box(0,0,CardW,CardH,Paper);
@@ -82,11 +83,15 @@ partial class Print {
         var frame=new RectangleGeometry(new Rect(20,120,320,146),8,8);
         var center=new Point(180,193);
         if(mappedCard!=p){
-            cardLand=earth.Map(p,center,p.Country=="法罗群岛"?100:8);
+            double unit=p.Country=="法罗群岛"?100:8;
+            cardLand=earth.Map(p,center,unit);
+#if CHINA
+            cardBorders=Land.Provinces(p,center,unit);
+#endif
             mappedCard=p;
         }
         D.PushClip(frame);
-        DrawLand(cardLand);
+        DrawLand(cardLand,cardBorders);
         for(int x=20;x<=340;x+=32)L(x,frame.Rect.Top,x,266,MapGrid,.75);
         for(double y=center.Y-64;y<=center.Y+64;y+=32)L(20,y,340,y,MapGrid,.75);
         L(20,center.Y,340,center.Y,MapAxis);
@@ -99,7 +104,12 @@ partial class Print {
         T(Distance.Ready?"距"+Distance.OriginLabel:"我的位置",60,324,14,Gray,Sans,true,0,159);
         T(Distance.Label(p).Replace(" km"," 公里"),22,358,23,Hover=="distance"?p.Accent:Ink,Sans,true,0,197);
         for(int x=22;x<338;x+=8)L(x,399,x+3,399,Line);
-        T(p.Date.ToString("yyyy年M月d日")+"   ·   "+p.Kind,CardW/2,430,15,Gray,Sans,true,.5,316);
+#if CHINA
+        string footer="中国篇   ·   "+p.Date.ToString("yyyy年M月d日");
+#else
+        string footer=p.Date.ToString("yyyy年M月d日")+"   ·   "+p.Kind;
+#endif
+        T(footer,CardW/2,430,15,Gray,Sans,true,.5,316);
         FinishCard();
         if(LargeCode)DrawLargeCode(p,LargeCodeBox,cardOutline);
         else{

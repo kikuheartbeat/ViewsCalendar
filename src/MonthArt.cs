@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace Views {
 // Draw at ticket scale and reuse the same vector artwork for the 3x PNG export.
-sealed class MonthArt {
+sealed partial class MonthArt {
     const string Gold="#E8AB39", Sun="#FFD369", Red="#CF4434", Ruby="#A82F38",
         Green="#348664", Pine="#215B50", Leaf="#79A747", Sky="#69B9CD",
         Blue="#396D9E", Plum="#765581", Cream="#FFF1CE", Dark="#313D53";
@@ -15,20 +15,35 @@ sealed class MonthArt {
     public static bool IsTest(DateTime month){return month.Year==2026&&month.Month==12;}
     public static void Draw(DrawingContext dc,DateTime month){
         int key=IsTest(month)?0:month.Month;
+#if CHINA
+        if(month.Year==2025&&month.Month==12)key=0;
+#endif
         if(art[key]==null){
             var drawing=new DrawingGroup();
             using(var context=drawing.Open()){
                 var a=new MonthArt(context);
-                Action[] paint={a.Continents,a.Snow,a.SpringFestival,a.Shamrocks,a.Tulips,
+#if CHINA
+                Action[] paint={a.ChinaMap,a.Snow,a.SpringFestival,a.PeachBlossoms,a.Kite,
+                    a.Wheat,a.Zongzi,a.Watermelon,a.Surf,a.MidAutumn,a.Rice,a.Maples,a.WinterSolstice};
+#else
+                Action[] paint={a.TestWeek,a.Snow,a.SpringFestival,a.Shamrocks,a.Tulips,
                     a.Fireworks,a.Roses,a.Watermelon,a.Surf,a.Oktoberfest,a.Maples,a.Candles,a.Christmas};
+#endif
                 paint[key]();
             }
             drawing.Freeze();
             art[key]=drawing;
         }
-        dc.PushTransform(new TranslateTransform(key==0?36:92,620));
+        dc.PushTransform(new TranslateTransform(ArtCenter(key),620));
         dc.DrawDrawing(art[key]);
         dc.Pop();
+    }
+    internal static double ArtCenter(int key){
+#if CHINA
+        return 92;
+#else
+        return key==0?36:92;
+#endif
     }
     static Pen PenOf(string color,double width){
         return new Pen(Print.ColorOf(color),width){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
@@ -52,8 +67,8 @@ sealed class MonthArt {
     void Spark(double x,double y,double size,string color){
         At(x,y,size/5,0,()=>Shape(color,"M0 -5 Q.8 -.8 4 0 Q.8 .8 0 5 Q-.8 .8 -4 0 Q-.8 -.8 0 -5Z"));
     }
-    // Silhouettes follow the seven test tickets from December 25 to 31.
-    void Continents(){
+#if !CHINA
+    void TestWeek(){
         string[] colors={Red,Blue,"#CE8528",Plum,Green,"#238D98","#598DBA"};
         string[] paths={
             // Asia
@@ -75,6 +90,7 @@ sealed class MonthArt {
             At(35*i,-15.4,1.1,0,()=>Shape(colors[i],paths[i]));
         }
     }
+#endif
     void Flake(string color){
         for(int i=0;i<6;i++)At(0,0,1,i*60,()=>{
             Line(color,2.3,"M0 0V-22 M-5 -18L0 -13 5 -18 M-6 -12L0 -7 6 -12");
@@ -221,10 +237,15 @@ sealed class MonthArt {
         });
     }
     void Maple(){
+#if CHINA
+        const string shade="#B82C31",light="#EA4834",vein="#8F2634";
+#else
+        const string shade="#DC472B",light="#F08335",vein=Ruby;
+#endif
         Line("#99562E",2,"M0 9L-3 24");
-        Shape("#DC472B","M0 -24L5 -13 10 -16 8 -3 15 -10 16 -5 24 -7 21 1 25 2 12 11 14 15 0 13 -14 15 -12 11 -25 2 -21 1 -24 -7 -16 -5 -15 -10 -8 -3 -10 -16 -5 -13Z");
-        Shape("#F08335","M0 -24V13L-14 15 -12 11 -25 2 -21 1 -24 -7 -16 -5 -15 -10 -8 -3 -10 -16 -5 -13Z");
-        Line(Ruby,1.25,"M0 -14V13 M-15 0L0 10 15 0");
+        Shape(shade,"M0 -24L5 -13 10 -16 8 -3 15 -10 16 -5 24 -7 21 1 25 2 12 11 14 15 0 13 -14 15 -12 11 -25 2 -21 1 -24 -7 -16 -5 -15 -10 -8 -3 -10 -16 -5 -13Z");
+        Shape(light,"M0 -24V13L-14 15 -12 11 -25 2 -21 1 -24 -7 -16 -5 -15 -10 -8 -3 -10 -16 -5 -13Z");
+        Line(vein,1.25,"M0 -14V13 M-15 0L0 10 15 0");
     }
     void Maples(){
         At(-37,6,.62,-28,Maple);At(0,-1,1,9,Maple);At(37,-3,.7,34,Maple);

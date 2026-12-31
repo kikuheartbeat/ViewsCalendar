@@ -12,6 +12,13 @@ class Place {
     public const string ClassicAccent="#B64932";
     public DateTime Date;
     public string Name,Country,Location,Number,LocalName,EnglishName,Typography,Kind;
+    public string Subtitle {
+#if CHINA
+        get{return Kind;}
+#else
+        get{return Name;}
+#endif
+    }
     public string Accent {
         get {
             switch(Kind){
@@ -65,18 +72,22 @@ class Book {
         var places=File.ReadAllLines(Path.Combine(Root,"data","places.tsv")).Select((line,index)=>new{v=line.Split('\t'),i=index}).ToDictionary(o=>o.v[4]);
         var names=File.ReadAllLines(Path.Combine(Root,"data","names.tsv")).Select(line=>line.Split('\t')).ToDictionary(a=>a[0]);
         int kindColumn=-1; // The test week has an extra continent column.
-        foreach(string line in File.ReadLines(Path.Combine(Root,"每日风景日历.md"))){
+        foreach(string line in File.ReadLines(Path.Combine(Root,Edition.Calendar))){
             string[] f=line.Split('|').Select(s=>s.Trim()).ToArray();
             if(f.Length>1&&f[1]=="日期"){kindColumn=Array.IndexOf(f,"风景类型");continue;}
             DateTime d;
             if(f.Length<7||!DateTime.TryParseExact(f[1],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out d))continue;
             if(!places.ContainsKey(f[3]))throw new Exception("请先在 data/places.tsv 添加该地点的坐标及图稿信息："+f[3]);
             var item=places[f[3]];int i=item.i;
+#if CHINA
+            int n=5, k=i%25, sheet=i/25;
+#else
             int n=i<9?3:i<84?5:6;
             int k=i<9?i:i<84?i-9:i-84;
             int alt=Array.IndexOf(new[]{"禾木村","火地岛海岸森林","东京塔与城市夜景","菲茨罗伊峰"},f[3]);
             int sheet=(i<9?0:i<84?1:4)+k/(n*n);
             if(alt>=0){sheet=12;k=alt;n=2;}
+#endif
             string[] title;
             if(!names.TryGetValue(f[3],out title)||title.Length!=4)
                 throw new Exception("请在 data/names.tsv 中填写当地名称、英文名称和字体样式："+f[3]);
@@ -125,7 +136,7 @@ class Book {
         if(File.Exists(state))File.Replace(state+".new",state,null);else File.Move(state+".new",state);
     }
 }
-class Land {
+partial class Land {
     class Ring {public Rect Box;public Point[] P;}
     List<Ring> rings=new List<Ring>();
     public Land(){
@@ -153,8 +164,9 @@ class Land {
             }
         }
     }
+    static double LongitudeScale(Place p,double unit){return unit*Math.Cos(p.Lat*Math.PI/180);}
     public StreamGeometry Map(Place p,Point center,double unit){
-        double dx=unit*Math.Cos(p.Lat*Math.PI/180);
+        double dx=LongitudeScale(p,unit);
         Rect area=new Rect(p.Lon-360/dx,p.Lat-180/unit,720/dx,360/unit);
         var geo=new StreamGeometry();
         using(var ctx=geo.Open()){

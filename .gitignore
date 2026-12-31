@@ -1,5 +1,11 @@
 # Local Windows builds and release archives
 /ViewsCalendar.exe
+/China/ViewsCalendarChina.exe
+/China/data/fonts/
+/China/data/cities.tsv
+/China/data/map.bin
+/China/data/ZXing-Apache-2.0.txt
+/China/preview/
 /dist/
 /backups/
 /*.zip
